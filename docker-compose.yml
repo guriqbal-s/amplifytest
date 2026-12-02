@@ -1,0 +1,18 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
+        NEXT_PUBLIC_GOOGLE_MAP_ID_DARK: ${NEXT_PUBLIC_GOOGLE_MAP_ID_DARK:-}
+        NEXT_PUBLIC_GOOGLE_MAP_ID_LIGHT: ${NEXT_PUBLIC_GOOGLE_MAP_ID_LIGHT:-}
+        NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: ${NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:-}
+        NEXT_PUBLIC_CLOUDINARY_API_KEY: ${NEXT_PUBLIC_CLOUDINARY_API_KEY:-}
+        NEXT_PUBLIC_TILE_DARK: ${NEXT_PUBLIC_TILE_DARK:-}
+        NEXT_PUBLIC_TILE_LIGHT: ${NEXT_PUBLIC_TILE_LIGHT:-}
+    image: ampatlas:latest
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"
+    restart: unless-stopped

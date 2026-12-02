@@ -1,0 +1,5 @@
+name,operator,address,city,state,lat,lng,plug,power_kw,bays,tariff_inr_per_kwh
+Sample Highway Plaza,Example CPO,NH48 Km 62,Manesar,Haryana,28.3540,76.9360,CCS2,120,2,22
+Sample Highway Plaza,Example CPO,NH48 Km 62,Manesar,Haryana,28.3540,76.9360,Type2AC,22,2,12
+Sample Metro Parking,Example CPO,Sector 5,Noida,Uttar Pradesh,28.5850,77.3110,BharatDC001,15,2,14
+Sample Metro Parking,Example CPO,Sector 5,Noida,Uttar Pradesh,28.5850,77.3110,BharatAC001,3.3,4,8

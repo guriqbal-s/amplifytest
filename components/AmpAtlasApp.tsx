@@ -1,0 +1,321 @@
+'use client';
+
+import { ChevronUp, ListFilter, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBookmarks, useTheme } from '@/lib/hooks';
+import type { EngineKind, FilterKey, Station, StationsMeta } from '@/lib/types';
+import CommandBar from './CommandBar';
+import FilterStrip from './FilterStrip';
+import MapEngine, { type FallbackReason } from './map/MapEngine';
+import type { FlyTarget, LatLng, MapViewport } from './map/types';
+import StationDrawer from './StationDrawer';
+import StationList from './StationList';
+
+const INITIAL = { lat: 28.6139, lng: 77.209, zoom: 11 }; // New Delhi
+const MIN_FETCH_ZOOM = 8;
+
+const FALLBACK_COPY: Record<FallbackReason, string> = {
+  no_key: 'No Google Maps key set — staying on Leaflet Free.',
+  google_cap: 'Google free-tier guard reached for this month — switched to Leaflet Free.',
+  error: 'Google Maps unavailable — switched to Leaflet Free.',
+};
+
+export default function AmpAtlasApp() {
+  const [theme, toggleTheme] = useTheme();
+  const bookmarks = useBookmarks();
+
+  const [engine, setEngine] = useState<EngineKind>('leaflet');
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [stations, setStations] = useState<Station[]>([]);
+  const [meta, setMeta] = useState<StationsMeta | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Station | null>(null);
+  const [userLoc, setUserLoc] = useState<LatLng | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [flyTo, setFlyTo] = useState<FlyTarget | null>(null);
+  const [viewport, setViewport] = useState<MapViewport | null>(null);
+  const [tab, setTab] = useState<'nearby' | 'saved'>('nearby');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+
+  const lastView = useRef(INITIAL);
+  const pendingSelect = useRef<string | null>(null);
+  const flyNonce = useRef(0);
+
+  const fly = useCallback((lat: number, lng: number, zoom?: number) => {
+    setFlyTo({ lat, lng, zoom, nonce: ++flyNonce.current });
+  }, []);
+
+  const say = useCallback((m: string) => setNotice(m), []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3800);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const onViewportChange = useCallback((v: MapViewport) => {
+    lastView.current = { lat: v.center.lat, lng: v.center.lng, zoom: v.zoom };
+    setViewport(v);
+  }, []);
+
+  // Fetch stations for the viewport (debounced; server caches by snapped bbox).
+  useEffect(() => {
+    if (!viewport) return;
+    if (viewport.zoom < MIN_FETCH_ZOOM) {
+      setStations([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      const ref = userLoc ?? viewport.center;
+      const qs = new URLSearchParams({
+        bbox: [viewport.west, viewport.south, viewport.east, viewport.north].map((n) => n.toFixed(4)).join(','),
+        filter,
+        lat: ref.lat.toFixed(3),
+        lng: ref.lng.toFixed(3),
+      });
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/stations?${qs}`, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(String(res.status));
+        const json = (await res.json()) as { stations: Station[]; meta: StationsMeta };
+        setStations(json.stations);
+        setMeta(json.meta);
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') say('Could not load chargers — retrying on next move.');
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    }, 380);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [viewport, filter, userLoc, refresh, say]);
+
+  // Keep the open drawer in sync with fresh data; honour a pending "open this bookmark".
+  useEffect(() => {
+    setSelected((prev) => (prev ? stations.find((s) => s.id === prev.id) ?? prev : prev));
+    if (pendingSelect.current) {
+      const hit = stations.find((s) => s.id === pendingSelect.current);
+      if (hit) {
+        setSelected(hit);
+        pendingSelect.current = null;
+      }
+    }
+  }, [stations]);
+
+  const select = useCallback(
+    (s: Station) => {
+      setSelected(s);
+      setSheetOpen(false);
+      fly(s.lat, s.lng, Math.max(lastView.current.zoom, 14));
+    },
+    [fly],
+  );
+
+  const selectById = useCallback(
+    (id: string | null) => {
+      if (!id) return setSelected(null);
+      const s = stations.find((x) => x.id === id);
+      if (s) select(s);
+    },
+    [stations, select],
+  );
+
+  function locate() {
+    if (!('geolocation' in navigator)) return say('Geolocation is not supported on this device.');
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const loc = { lat: p.coords.latitude, lng: p.coords.longitude };
+        setUserLoc(loc);
+        fly(loc.lat, loc.lng, 13);
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+        say('Location unavailable — check browser permission.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  const onFallback = useCallback((reason: FallbackReason) => {
+    setEngine('leaflet');
+    setNotice(FALLBACK_COPY[reason]);
+  }, []);
+
+  const savedItems = bookmarks.items;
+  const shown = useMemo(() => stations.slice(0, 150), [stations]);
+  const tooFar = viewport !== null && viewport.zoom < MIN_FETCH_ZOOM;
+  const demo = meta?.sources.includes('demo');
+
+  const listBody = (
+    <>
+      <div className="flex items-center justify-between px-4 pb-2 pt-4">
+        <div role="tablist" className="flex gap-1">
+          {(['nearby', 'saved'] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`mono rounded-full px-2.5 py-1 text-[11px] uppercase tracking-wider ${
+                tab === t ? 'bg-fg text-bg' : 'text-muted hover:text-fg'
+              }`}
+            >
+              {t === 'nearby' ? `Nearby ${stations.length || ''}` : `Saved ${savedItems.length || ''}`}
+            </button>
+          ))}
+        </div>
+        {loading && <span className="label animate-pulse">syncing</span>}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'nearby' ? (
+          <StationList
+            stations={shown}
+            selectedId={selected?.id ?? null}
+            onSelect={select}
+            empty={tooFar ? 'Zoom in to load chargers.' : loading ? 'Loading…' : 'No chargers match this view.'}
+          />
+        ) : savedItems.length === 0 ? (
+          <p className="px-4 py-8 text-center text-[13px] text-muted">Bookmark a station to keep it here.</p>
+        ) : (
+          <ul className="divide-y divide-hair">
+            {savedItems.map((b) => (
+              <li key={b.id}>
+                <button
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-fg/5"
+                  onClick={() => {
+                    pendingSelect.current = b.id;
+                    setTab('nearby');
+                    setSheetOpen(false);
+                    fly(b.lat, b.lng, 15);
+                  }}
+                >
+                  <span className="truncate text-[13px]">{b.name}</span>
+                  <span className="mono text-[12px]">{b.maxKw} kW</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="mono border-t px-4 py-2 text-[9px] leading-relaxed text-muted">
+        {demo ? 'Demo data — add OCM_API_KEY or a database. ' : ''}
+        {meta?.attribution}
+      </p>
+    </>
+  );
+
+  return (
+    <main className="fixed inset-0">
+      <div className="absolute inset-0">
+        <MapEngine
+          engine={engine}
+          onFallback={onFallback}
+          stations={shown}
+          selectedId={selected?.id ?? null}
+          onSelect={selectById}
+          onViewportChange={onViewportChange}
+          flyTo={flyTo}
+          userLocation={userLoc}
+          theme={theme}
+          initial={lastView.current}
+        />
+      </div>
+
+      {/* Floating command bar + filter strip */}
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 space-y-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:left-[360px] md:inset-x-auto md:right-0 ${
+          selected ? 'md:pr-[424px]' : ''
+        } transition-[padding] duration-200`}
+      >
+        <div className="pointer-events-auto mx-auto max-w-2xl space-y-2">
+          <CommandBar
+            engine={engine}
+            onEngine={setEngine}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onLocate={locate}
+            locating={locating}
+            mapCenter={viewport?.center ?? INITIAL}
+            onPick={(r) => fly(r.lat, r.lng, 13)}
+            onNotice={say}
+          />
+          <FilterStrip value={filter} onChange={setFilter} />
+        </div>
+      </div>
+
+      {/* Desktop list panel */}
+      <section className="glass-strong absolute bottom-3 left-3 top-3 z-10 hidden w-[340px] flex-col overflow-hidden rounded-3xl md:flex">
+        <div className="flex items-center gap-2 px-4 pt-4">
+          <span className="mono text-[13px] font-semibold tracking-tight">AMPATLAS</span>
+          <span className="label">EV · IN</span>
+        </div>
+        {listBody}
+      </section>
+
+      {/* Mobile list handle + sheet */}
+      {!selected && !sheetOpen && (
+        <button
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          className="glass-strong absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-20 mx-auto flex h-11 w-fit items-center gap-2 rounded-full px-4 text-[13px] md:hidden"
+        >
+          <ListFilter size={14} />
+          <span className="mono">{tooFar ? 'Zoom in for chargers' : `${stations.length} chargers`}</span>
+          <ChevronUp size={14} className="text-muted" />
+        </button>
+      )}
+      {sheetOpen && !selected && (
+        <section className="glass-strong fixed inset-x-0 bottom-0 z-30 flex max-h-[62dvh] flex-col rounded-t-3xl pb-[env(safe-area-inset-bottom)] animate-sheet-up md:hidden">
+          <button
+            type="button"
+            aria-label="Close list"
+            onClick={() => setSheetOpen(false)}
+            className="absolute right-3 top-3 btn-ghost !h-8 !w-8 !px-0"
+          >
+            <X size={15} />
+          </button>
+          {listBody}
+        </section>
+      )}
+
+      {tooFar && (
+        <div className="glass mono pointer-events-none absolute left-1/2 top-[8.25rem] z-10 -translate-x-1/2 rounded-full px-3 py-1.5 text-[11px] text-muted animate-fade-in md:left-[calc(50%+170px)]">
+          Zoom in to load chargers
+        </div>
+      )}
+
+      {selected && (
+        <StationDrawer
+          key={selected.id}
+          station={selected}
+          userLocation={userLoc}
+          bookmarked={bookmarks.has(selected.id)}
+          onToggleBookmark={() =>
+            bookmarks.toggle({ id: selected.id, name: selected.name, lat: selected.lat, lng: selected.lng, maxKw: selected.maxKw })
+          }
+          onClose={() => setSelected(null)}
+          onChanged={(patch) => {
+            if (patch) setSelected((p) => (p ? { ...p, ...patch } : p));
+            setRefresh((n) => n + 1);
+          }}
+          onNotice={say}
+        />
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className="glass-strong mono absolute bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full px-4 py-2 text-[12px] animate-fade-in md:bottom-6"
+        >
+          {notice}
+        </div>
+      )}
+    </main>
+  );
+}
