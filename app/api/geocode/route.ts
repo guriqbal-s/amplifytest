@@ -47,6 +47,25 @@ async function nominatim(q: string): Promise<GeoResult[]> {
   });
 }
 
+/** Open-Meteo Geocoding (GeoNames-based, no key): third free fallback; cities/towns, not streets. */
+const OPEN_METEO_GEO = process.env.OPEN_METEO_GEOCODING_URL ?? 'https://geocoding-api.open-meteo.com/v1/search';
+async function openMeteoGeocode(q: string): Promise<GeoResult[]> {
+  const url = new URL(OPEN_METEO_GEO);
+  url.searchParams.set('name', q);
+  url.searchParams.set('count', '6');
+  url.searchParams.set('language', 'en');
+  url.searchParams.set('format', 'json');
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000), cache: 'no-store' });
+  if (!res.ok) throw new Error(`open-meteo geocoding ${res.status}`);
+  const json = await res.json();
+  return ((json.results ?? []) as any[]).map((r) => ({
+    label: r.name,
+    sublabel: [r.admin2, r.admin1, r.country].filter((x: unknown) => x && x !== r.name).join(', ') || undefined,
+    lat: Number(r.latitude),
+    lng: Number(r.longitude),
+  }));
+}
+
 function googleKey() {
   return process.env.GOOGLE_MAPS_SERVER_KEY ?? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 }
@@ -131,14 +150,18 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // --- Photon -> Nominatim (free, cached)
+  // --- Photon -> Nominatim -> Open-Meteo Geocoding (all free, cached)
   const key = `${q.toLowerCase()}|${lat.toFixed(1)},${lon.toFixed(1)}`;
   try {
     const { value } = await cache.wrap(key, TTL, async () => {
       try {
         return { results: await photon(q, lat, lon), provider: 'photon' };
       } catch {
-        return { results: await nominatim(q), provider: 'nominatim' };
+        try {
+          return { results: await nominatim(q), provider: 'nominatim' };
+        } catch {
+          return { results: await openMeteoGeocode(q), provider: 'open-meteo' };
+        }
       }
     });
     return NextResponse.json(

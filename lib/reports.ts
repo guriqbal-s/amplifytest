@@ -10,6 +10,7 @@ import {
   dbReportsAndPhotos,
   type DbPhoto,
   type DbReport,
+  type Reporter,
 } from './store';
 import type { ReportKind, Station, StationStatus } from './types';
 
@@ -80,25 +81,26 @@ export function applyOverlay(s: Station, o: Overlay | undefined): Station {
   };
 }
 
+/** Signed-in users are rate-limited per account (and credited); anonymous users per hashed IP. */
 export async function addReport(
   stationId: string,
   kind: ReportKind,
-  ipHash: string,
+  who: Reporter,
 ): Promise<{ ok: true } | { ok: false; reason: 'rate_limited' }> {
   const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const dbHit = await dbRecentReportExists(stationId, ipHash, since);
-  const limited =
-    dbHit ?? memReports.some((r) => r.station_id === stationId && r.ip === ipHash && r.created_at >= since);
+  const key = who.userId ? `u:${who.userId}` : who.ipHash;
+  const dbHit = await dbRecentReportExists(stationId, who, since);
+  const limited = dbHit ?? memReports.some((r) => r.station_id === stationId && r.ip === key && r.created_at >= since);
   if (limited) return { ok: false, reason: 'rate_limited' };
-  const stored = await dbInsertReport(stationId, kind, ipHash);
+  const stored = await dbInsertReport(stationId, kind, who);
   if (!stored) {
-    memReports.push({ station_id: stationId, kind, created_at: new Date().toISOString(), ip: ipHash });
+    memReports.push({ station_id: stationId, kind, created_at: new Date().toISOString(), ip: key });
     if (memReports.length > 5000) memReports.splice(0, memReports.length - 5000);
   }
   return { ok: true };
 }
 
-export async function addPhoto(stationId: string, publicId: string): Promise<void> {
-  const stored = await dbInsertPhoto(stationId, publicId);
+export async function addPhoto(stationId: string, publicId: string, userId?: string | null): Promise<void> {
+  const stored = await dbInsertPhoto(stationId, publicId, userId);
   if (!stored) memPhotos.unshift({ station_id: stationId, public_id: publicId, created_at: new Date().toISOString() });
 }

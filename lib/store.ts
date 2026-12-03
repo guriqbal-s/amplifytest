@@ -111,33 +111,132 @@ export async function dbReportsAndPhotos(
   return { reports, photos };
 }
 
-export async function dbRecentReportExists(stationId: string, ipHash: string, sinceIso: string): Promise<boolean | null> {
+/** Who is reporting: a signed-in user (rate-limited per account) or an anonymous IP hash. */
+export type Reporter = { ipHash: string; userId?: string | null };
+
+export async function dbRecentReportExists(stationId: string, who: Reporter, sinceIso: string): Promise<boolean | null> {
   const sb = getSupabase();
   if (!sb) return null;
-  const { count, error } = await sb
+  let q = sb
     .from('station_reports')
     .select('id', { count: 'exact', head: true })
     .eq('station_id', stationId)
-    .eq('ip_hash', ipHash)
     .gte('created_at', sinceIso);
+  q = who.userId ? q.eq('user_id', who.userId) : q.eq('ip_hash', who.ipHash);
+  const { count, error } = await q;
   if (error) throw new Error(error.message);
   return (count ?? 0) > 0;
 }
 
-export async function dbInsertReport(stationId: string, kind: ReportKind, ipHash: string): Promise<boolean> {
+export async function dbInsertReport(stationId: string, kind: ReportKind, who: Reporter): Promise<boolean> {
   const sb = getSupabase();
   if (!sb) return false;
-  const { error } = await sb.from('station_reports').insert({ station_id: stationId, kind, ip_hash: ipHash });
+  const { error } = await sb
+    .from('station_reports')
+    .insert({ station_id: stationId, kind, ip_hash: who.ipHash, user_id: who.userId ?? null });
   if (error) throw new Error(error.message);
   return true;
 }
 
-export async function dbInsertPhoto(stationId: string, publicId: string): Promise<boolean> {
+export async function dbInsertPhoto(stationId: string, publicId: string, userId?: string | null): Promise<boolean> {
   const sb = getSupabase();
   if (!sb) return false;
-  const { error } = await sb.from('station_photos').insert({ station_id: stationId, public_id: publicId });
+  const { error } = await sb
+    .from('station_photos')
+    .insert({ station_id: stationId, public_id: publicId, user_id: userId ?? null });
   if (error) throw new Error(error.message);
   return true;
+}
+
+/* ───────────────────────────── accounts ───────────────────────────── */
+
+export interface DbBookmark {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  maxKw: number;
+}
+
+export async function dbListBookmarks(userId: string): Promise<DbBookmark[] | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from('bookmarks')
+    .select('station_id,name,lat,lng,max_kw')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return ((data as any[]) ?? []).map((r) => ({ id: r.station_id, name: r.name, lat: r.lat, lng: r.lng, maxKw: Number(r.max_kw) }));
+}
+
+export async function dbUpsertBookmarks(userId: string, items: DbBookmark[]): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb) return false;
+  if (items.length === 0) return true;
+  const rows = items.map((b) => ({ user_id: userId, station_id: b.id, name: b.name, lat: b.lat, lng: b.lng, max_kw: b.maxKw }));
+  const { error } = await sb.from('bookmarks').upsert(rows, { onConflict: 'user_id,station_id' });
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function dbDeleteBookmark(userId: string, stationId: string): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb) return false;
+  const { error } = await sb.from('bookmarks').delete().eq('user_id', userId).eq('station_id', stationId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+/* ───────────────────────────── alerts ───────────────────────────── */
+
+/** Users who bookmarked a station (and the name they saved it under). */
+export async function dbBookmarkersOf(stationId: string): Promise<{ userId: string; name: string }[] | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.from('bookmarks').select('user_id,name').eq('station_id', stationId).limit(500);
+  if (error) throw new Error(error.message);
+  return ((data as any[]) ?? []).map((r) => ({ userId: r.user_id, name: r.name }));
+}
+
+/** Email + alert preference from Supabase Auth (service role). */
+export async function dbUserContact(userId: string): Promise<{ email: string; name: string; alerts: boolean } | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.auth.admin.getUserById(userId);
+  if (error || !data.user?.email) return null;
+  const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+  return {
+    email: data.user.email,
+    name: String(meta.display_name ?? '').trim() || data.user.email.split('@')[0],
+    alerts: meta.email_alerts !== false, // on unless the user turned it off
+  };
+}
+
+/**
+ * Atomically claims the right to send one alert: returns true (and records it) only if this
+ * user hasn't had this alert for this station since `sinceIso`. Prevents duplicate emails.
+ */
+export async function dbClaimAlert(userId: string, stationId: string, kind: string, sinceIso: string): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb) return false;
+  const { data, error } = await sb.rpc('claim_alert', { p_user: userId, p_station: stationId, p_kind: kind, p_since: sinceIso });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
+/** Counts of a user's contributions, for the account page. */
+export async function dbUserStats(userId: string): Promise<{ reports: number; photos: number; bookmarks: number } | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const count = async (table: string) => {
+    const { count, error } = await sb.from(table).select('*', { count: 'exact', head: true }).eq('user_id', userId);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  };
+  const [reports, photos, bookmarks] = await Promise.all([count('station_reports'), count('station_photos'), count('bookmarks')]);
+  return { reports, photos, bookmarks };
 }
 
 export async function dbIncrementUsage(sku: string, month: string): Promise<number | null> {

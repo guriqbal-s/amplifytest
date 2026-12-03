@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PLUG_LABEL, type ReportKind, type Station } from '@/lib/types';
 import { STATUS_COLOR, STATUS_LABEL } from '@/lib/status';
 import AmenitiesPanel from './AmenitiesPanel';
+import ConditionsPanel from './ConditionsPanel';
 
 interface Props {
   station: Station;
@@ -156,6 +157,8 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
             </span>
           </div>
         </header>
+
+        <ConditionsPanel lat={s.lat} lng={s.lng} from={userLocation} />
 
         {/* Connector matrix */}
         <section aria-label="Connectors">

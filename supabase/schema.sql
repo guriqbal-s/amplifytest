@@ -148,3 +148,73 @@ grant all on all tables    in schema public to service_role;
 grant all on all sequences in schema public to service_role;
 grant execute on all functions in schema public to service_role;
 grant select on public.stations, public.connectors, public.station_photos to anon, authenticated;
+
+-- ═════════════════════════════ accounts (also: supabase/migrations/002_accounts.sql) ═════════════════════════════
+
+-- Credit contributions. "on delete set null" keeps reports/photos if an account is deleted.
+alter table public.station_reports add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table public.station_photos  add column if not exists user_id uuid references auth.users(id) on delete set null;
+create index if not exists station_reports_user_idx on public.station_reports (user_id, station_id, created_at desc) where user_id is not null;
+create index if not exists station_photos_user_idx  on public.station_photos  (user_id) where user_id is not null;
+
+-- Bookmarks synced across a user's devices.
+create table if not exists public.bookmarks (
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  station_id  text not null,
+  name        text not null,
+  lat         double precision not null,
+  lng         double precision not null,
+  max_kw      numeric(7,1) not null default 0,
+  created_at  timestamptz not null default now(),
+  primary key (user_id, station_id)
+);
+
+-- The Next.js server writes with the service role. RLS also lets a signed-in user touch only
+-- their own rows, should the browser ever query this table directly with the publishable key.
+alter table public.bookmarks enable row level security;
+drop policy if exists "own bookmarks" on public.bookmarks;
+create policy "own bookmarks" on public.bookmarks
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+grant all on public.bookmarks to service_role;
+grant select, insert, update, delete on public.bookmarks to authenticated;
+
+-- ═════════════════════════════ alerts (also: supabase/migrations/003_alerts.sql) ═════════════════════════════
+
+-- Fast lookup of who bookmarked a station.
+create index if not exists bookmarks_station_idx on public.bookmarks (station_id);
+
+-- One row per (user, station, alert kind): when we last emailed them. Used to cap alerts at 1 per day.
+create table if not exists public.alert_log (
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  station_id  text not null,
+  kind        text not null,
+  sent_at     timestamptz not null default now(),
+  primary key (user_id, station_id, kind)
+);
+alter table public.alert_log enable row level security; -- no policies: server (service role) only
+grant all on public.alert_log to service_role;
+
+-- Atomically "claim" an alert: true only if none was sent since p_since (then records it now).
+-- Two concurrent reports can't both email the same user.
+create or replace function public.claim_alert(p_user uuid, p_station text, p_kind text, p_since timestamptz)
+returns boolean
+language plpgsql
+as $$
+declare n int;
+begin
+  insert into public.alert_log (user_id, station_id, kind, sent_at)
+  values (p_user, p_station, p_kind, now())
+  on conflict (user_id, station_id, kind) do update
+    set sent_at = now()
+    where public.alert_log.sent_at < p_since;
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+
+-- Only the server may call it (functions are executable by everyone by default).
+revoke execute on function public.claim_alert(uuid, text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.claim_alert(uuid, text, text, timestamptz) to service_role;

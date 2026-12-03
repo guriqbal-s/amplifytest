@@ -2,7 +2,9 @@
 
 import { ChevronUp, ListFilter, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUser } from '@/lib/auth/browser';
 import { useBookmarks, useTheme } from '@/lib/hooks';
+import AccountButton from './auth/AccountButton';
 import type { EngineKind, FilterKey, Station, StationsMeta } from '@/lib/types';
 import CommandBar from './CommandBar';
 import FilterStrip from './FilterStrip';
@@ -22,7 +24,8 @@ const FALLBACK_COPY: Record<FallbackReason, string> = {
 
 export default function AmpAtlasApp() {
   const [theme, toggleTheme] = useTheme();
-  const bookmarks = useBookmarks();
+  const auth = useUser();
+  const bookmarks = useBookmarks(auth.user?.id ?? null, auth.ready);
 
   const [engine, setEngine] = useState<EngineKind>('leaflet');
   const [filter, setFilter] = useState<FilterKey>('all');
@@ -212,7 +215,8 @@ export default function AmpAtlasApp() {
 
   return (
     <main className="fixed inset-0">
-      <div className="absolute inset-0">
+      {/* `isolate` contains Leaflet's internal z-indexes (400–1000) so the UI layers (z-10…50) stay on top. */}
+      <div className="absolute inset-0 isolate">
         <MapEngine
           engine={engine}
           onFallback={onFallback}
@@ -244,6 +248,7 @@ export default function AmpAtlasApp() {
             mapCenter={viewport?.center ?? INITIAL}
             onPick={(r) => fly(r.lat, r.lng, 13)}
             onNotice={say}
+            account={auth.enabled ? <AccountButton user={auth.user} ready={auth.ready} /> : undefined}
           />
           <FilterStrip value={filter} onChange={setFilter} />
         </div>

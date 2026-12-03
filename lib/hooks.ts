@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Theme = 'dark' | 'light';
 
@@ -33,21 +33,89 @@ export interface Bookmark {
 
 const KEY = 'ampatlas:bookmarks';
 
-export function useBookmarks() {
+function readLocal(): Bookmark[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+function writeLocal(items: Bookmark[]) {
+  try {
+    if (items.length) localStorage.setItem(KEY, JSON.stringify(items));
+    else localStorage.removeItem(KEY);
+  } catch {}
+}
+
+/**
+ * Bookmarks live in localStorage when signed out. When a user signs in, this device's
+ * bookmarks are merged into their account and the account list becomes the source of truth
+ * (mirrored locally for instant load). Signing out clears the local copy, so a shared device
+ * doesn't keep the previous user's list.
+ */
+export function useBookmarks(userId: string | null, authReady = true) {
   const [items, setItems] = useState<Bookmark[]>([]);
+  const prevUser = useRef<string | null>(null);
+
   useEffect(() => {
-    try {
-      setItems(JSON.parse(localStorage.getItem(KEY) ?? '[]'));
-    } catch {}
-  }, []);
-  const toggle = useCallback((b: Bookmark) => {
-    setItems((prev) => {
-      const next = prev.some((x) => x.id === b.id) ? prev.filter((x) => x.id !== b.id) : [b, ...prev].slice(0, 100);
+    if (!authReady) return;
+    const was = prevUser.current;
+    prevUser.current = userId;
+
+    if (!userId) {
+      if (was) writeLocal([]); // just signed out
+      setItems(was ? [] : readLocal());
+      return;
+    }
+
+    let alive = true;
+    const local = readLocal();
+    setItems(local);
+    (async () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  }, []);
+        if (local.length && !was) {
+          await fetch('/api/bookmarks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: local }),
+          });
+        }
+        const res = await fetch('/api/bookmarks', { cache: 'no-store' });
+        if (!res.ok) return; // e.g. no database: keep the local list
+        const { items: remote } = (await res.json()) as { items: Bookmark[] };
+        if (!alive) return;
+        setItems(remote);
+        writeLocal(remote);
+      } catch {
+        /* offline: keep local */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [userId, authReady]);
+
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const toggle = useCallback(
+    (b: Bookmark) => {
+      const prev = itemsRef.current;
+      const removing = prev.some((x) => x.id === b.id);
+      const next = removing ? prev.filter((x) => x.id !== b.id) : [b, ...prev].slice(0, 100);
+      itemsRef.current = next;
+      setItems(next);
+      writeLocal(next);
+      if (userId) {
+        void fetch(removing ? `/api/bookmarks?id=${encodeURIComponent(b.id)}` : '/api/bookmarks', {
+          method: removing ? 'DELETE' : 'POST',
+          headers: removing ? undefined : { 'Content-Type': 'application/json' },
+          body: removing ? undefined : JSON.stringify({ items: [b] }),
+        }).catch(() => {});
+      }
+    },
+    [userId],
+  );
+
   return { items, toggle, has: (id: string) => items.some((x) => x.id === id) };
 }

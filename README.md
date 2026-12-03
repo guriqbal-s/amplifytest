@@ -24,12 +24,14 @@ npm run dev                    # http://localhost:3000
 
 ```
 app/api/stations      OCM + DB merge → crowd overlay → filter/sort. 10-min server cache per snapped bbox, CDN s-maxage=30
-app/api/geocode       Photon → Nominatim fallback, 1 h cache. ?provider=google → Places (New) session autocomplete, gated
+app/api/geocode       Photon → Nominatim → Open-Meteo Geocoding fallback, 1 h cache. ?provider=google → Places (New) session autocomplete, gated
 app/api/route         OSRM driving distance/ETA (falls back to a flagged straight-line estimate)
 app/api/report        Verify Operational / Report Busy / Report Offline (IP-hash rate limit, 1 per station per 10 min)
 app/api/photos        Records a Cloudinary public_id (must be inside that station's folder)
 app/api/cloudinary/sign  Signs uploads; pinned to ampatlas/stations/<id>, rejects presets/transformations
 app/api/amenities     Overpass POIs around a station (OSM, ODbL), 24 h cache
+app/api/conditions    Weather now (Open-Meteo, 15 min cache) + elevation & climb from you (Open-Elevation → Open-Meteo fallback)
+app/api/bookmarks     Signed-in users' synced bookmarks
 app/api/usage         Monthly Google SKU counters (GET) + map-load reservation (POST)
 components/map/       MapEngine → LeafletMap (default) | GoogleMapAdapter, same MapAdapterProps contract
 lib/store.ts          The ONLY file that talks to the database
@@ -46,6 +48,26 @@ scripts/seed-india.ts OCM India tiling + CSV adapter (data/india/*.csv)
 
 **Amenities.** The station drawer's "Nearby while you charge" lists food, cafés, restrooms, shops, pharmacy, ATM/bank, lodging and fuel within 400/800 m, with distance and walking time. Source: OpenStreetMap via the Overpass API (`/api/amenities`, cached 24 h, no key). Coverage depends on OSM mapping in that area; the public Overpass servers are fair-use, set `OVERPASS_URL` to self-host.
 
+## User accounts (optional)
+
+Email + password sign-in via Supabase Auth. Accounts are optional: anyone can still browse and report. Signed-in users get reports/photos credited to them (rate-limited per account instead of per IP), bookmarks synced across devices (this device's bookmarks merge in on first sign-in), and an `/account` page with contribution counts, display name and password change.
+
+Setup:
+1. Run `supabase/migrations/002_accounts.sql` in the Supabase SQL editor (adds `user_id` columns and a `bookmarks` table; already included in `schema.sql`).
+2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings → API Keys → *Publishable* key). Rebuild Docker after changing them.
+3. Supabase → Authentication → URL Configuration: **Site URL** `https://ampatlas.live`; **Redirect URLs** `https://ampatlas.live/**` and `http://localhost:3000/**`.
+4. Supabase's built-in email sender is capped at a few emails per hour, which is fine for testing. For launch, add your own SMTP (Authentication → Emails → SMTP Settings): see "Email (Resend)" below.
+
+Pages: `/login` (sign in / create account), `/forgot-password`, `/account`, `/account/password`. Email links land on `/auth/callback`. `middleware.ts` keeps sessions fresh. Leave the publishable key blank and every account feature hides itself.
+
+## Email (Resend)
+
+One Resend account (free: 3,000 emails/month, 100/day, 1 domain) sends both kinds of mail over SMTP:
+- **Auth emails** (confirm sign-up, reset password): Supabase → Authentication → Emails → SMTP Settings → host `smtp.resend.com`, port `465`, username `resend`, password = your Resend API key, sender = an address on your verified domain.
+- **App alerts** (`lib/alerts.ts`): when a station is reported offline, users who bookmarked it get one email (max 1 per station per day; opt out on `/account`). Set `RESEND_API_KEY`, `MAIL_FROM`, `SITE_URL`, and run `supabase/migrations/003_alerts.sql`.
+
+Verify `ampatlas.live` in Resend (Domains → Add domain → add the DKIM/SPF DNS records it shows) and send from an address on it; until then Resend only delivers to your own account email. Check the settings with `npm run mail:test` (login only) or `npm run mail:test -- you@example.com` (sends a test email). Any other SMTP provider works via `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`.
+
 ## Data seeding
 
 ```bash
@@ -58,11 +80,21 @@ npm run seed:india -- --csv path/  # custom CSV folder
 
 **Netlify** — connect the repo; `netlify.toml` is ready. Add the env vars in the Netlify UI. (`output: 'standalone'` is switched off automatically on Netlify.)
 
-**Docker**
+**Docker** (Node 24 Alpine image, Compose v2.20+; target v5.x)
 ```bash
-cp .env.example .env && docker compose up --build   # http://localhost:3000
+cp .env.example .env && docker compose up -d --build   # http://localhost:3000
 ```
-`NEXT_PUBLIC_*` values are baked in at build time (compose passes them as build args), so rebuild after changing them.
+`NEXT_PUBLIC_*` values are baked in at build time (compose passes them as build args), so rebuild after changing them. Env files are excluded from the image by `.dockerignore`; secrets reach the container only at runtime via `env_file`. Health probe: `GET /api/health`. Optional: `HOST_PORT` (default 3000), `NODE_VERSION` (default 24).
+
+**EC2** (Amazon Linux 2023 or Ubuntu, x86_64 or Graviton)
+```bash
+sudo bash scripts/ec2-setup.sh    # Docker Engine + Compose v5.8.1 + buildx v0.39.1 (+2 GB swap on small instances)
+# log out and back in, then:
+cp .env.example .env              # fill in your keys
+docker compose up -d --build
+docker compose logs -f            # watch it start; `docker compose ps` shows health
+```
+Open port 3000 in the instance's security group (or put Nginx/Caddy or an ALB in front for HTTPS on 443). Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
 
 ## Licensing & fair-use notes (read before launching publicly)
 
@@ -76,6 +108,6 @@ cp .env.example .env && docker compose up --build   # http://localhost:3000
 
 - Google engine shows up to 150 unclustered pins; Leaflet clusters all.
 - In-memory caches/counters are per server instance; use the database for accurate multi-instance counts.
-- Reports are anonymous with IP-hash rate limiting only — no moderation or accounts yet. Bookmarks live in `localStorage`.
+- Reports are anonymous (IP-hash rate limited) unless the user is signed in; there is no moderation yet. Signed-out bookmarks live in `localStorage`.
 - OCM tariffs are parsed from free text (`₹`/Rs/INR); most Indian stations will show `—`.
 - OCM has no "Bharat AC001/DC001" connector type; those pills appear only when the connector title says "Bharat" or via your own seed data.

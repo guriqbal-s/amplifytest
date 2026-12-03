@@ -1,7 +1,7 @@
 'use client';
 
 import { Crosshair, Loader2, Moon, Search, Sun, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EngineKind, GeoResult } from '@/lib/types';
 import type { Theme } from '@/lib/hooks';
 
@@ -15,6 +15,8 @@ interface Props {
   mapCenter: { lat: number; lng: number };
   onPick: (r: { lat: number; lng: number; label: string }) => void;
   onNotice: (msg: string) => void;
+  /** Account button (sign in / avatar); omitted when accounts are disabled. */
+  account?: ReactNode;
 }
 
 export default function CommandBar({
@@ -27,6 +29,7 @@ export default function CommandBar({
   mapCenter,
   onPick,
   onNotice,
+  account,
 }: Props) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<GeoResult[]>([]);
@@ -137,6 +140,7 @@ export default function CommandBar({
         <button type="button" onClick={onToggleTheme} aria-label="Toggle theme" className="btn-ghost !h-9 !w-9 !px-0">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
+        {account}
       </div>
 
       {open && results.length > 0 && (

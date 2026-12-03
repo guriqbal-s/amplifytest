@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { alertStationOffline } from '@/lib/alerts';
+import { getCurrentUser } from '@/lib/auth/server';
 import { addReport, hashIp } from '@/lib/reports';
 import type { ReportKind } from '@/lib/types';
 
@@ -13,7 +15,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'invalid report' }, { status: 400 });
   }
   const ip = req.headers.get('x-nf-client-connection-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
-  const result = await addReport(body.stationId, body.kind as ReportKind, hashIp(ip));
+  const user = await getCurrentUser(); // optional: signed-in reports are credited to the account
+  const result = await addReport(body.stationId, body.kind as ReportKind, { ipHash: hashIp(ip), userId: user?.id });
   if (!result.ok) return NextResponse.json({ error: 'You already reported this station recently.' }, { status: 429 });
+  if (body.kind === 'offline') {
+    // Email people who saved this station, after the response is sent.
+    const stationId = body.stationId;
+    after(() => alertStationOffline(stationId, user?.id ?? null).catch((e) => console.error('[alerts]', e)));
+  }
   return NextResponse.json({ ok: true });
 }

@@ -1,0 +1,25 @@
+# Host build output and dependencies (rebuilt inside the image for Linux)
+node_modules
+.next
+out
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: never bake env files into the image. Compose passes .env at runtime
+# and NEXT_PUBLIC_* values as build args.
+.env
+.env.*
+!.env.example
+
+# Not needed in the image
+.git
+.gitignore
+.netlify
+netlify.toml
+Dockerfile
+docker-compose.yml
+.dockerignore
+README.md
+.DS_Store
+.vscode
+.claude

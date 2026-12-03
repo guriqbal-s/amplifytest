@@ -1,8 +1,12 @@
+# Needs Docker Compose v2.20+ (tested target: v5.x). EC2 setup: scripts/ec2-setup.sh
+# Usage:  cp .env.example .env   (fill it in)   &&   docker compose up -d --build
 services:
   web:
     build:
       context: .
       args:
+        NODE_VERSION: ${NODE_VERSION:-24}
+        # NEXT_PUBLIC_* are baked in at build time: rebuild after changing them.
         NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
         NEXT_PUBLIC_GOOGLE_MAP_ID_DARK: ${NEXT_PUBLIC_GOOGLE_MAP_ID_DARK:-}
         NEXT_PUBLIC_GOOGLE_MAP_ID_LIGHT: ${NEXT_PUBLIC_GOOGLE_MAP_ID_LIGHT:-}
@@ -10,9 +14,19 @@ services:
         NEXT_PUBLIC_CLOUDINARY_API_KEY: ${NEXT_PUBLIC_CLOUDINARY_API_KEY:-}
         NEXT_PUBLIC_TILE_DARK: ${NEXT_PUBLIC_TILE_DARK:-}
         NEXT_PUBLIC_TILE_LIGHT: ${NEXT_PUBLIC_TILE_LIGHT:-}
+        NEXT_PUBLIC_TILE_ATTRIBUTION: ${NEXT_PUBLIC_TILE_ATTRIBUTION:-}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
     image: ampatlas:latest
+    init: true
     env_file:
-      - .env
+      - path: .env
+        required: true
     ports:
-      - "3000:3000"
+      - "${HOST_PORT:-3000}:3000"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

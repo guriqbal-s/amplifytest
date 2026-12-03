@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCurrentUser } from '@/lib/auth/server';
 import { addPhoto } from '@/lib/reports';
 
 export const runtime = 'nodejs';
@@ -18,6 +19,7 @@ export async function POST(req: NextRequest) {
   ) {
     return NextResponse.json({ error: 'invalid photo' }, { status: 400 });
   }
-  await addPhoto(stationId, publicId);
+  const user = await getCurrentUser(); // optional: credit the uploader
+  await addPhoto(stationId, publicId, user?.id);
   return NextResponse.json({ ok: true });
 }
