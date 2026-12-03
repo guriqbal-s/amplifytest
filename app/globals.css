@@ -192,3 +192,40 @@ body {
   border: 2px solid var(--bg);
   box-shadow: 0 0 0 6px rgb(var(--accent-rgb) / 0.25);
 }
+
+/* ── Vector map (MapLibre) controls: match the glass UI ───────────────────── */
+.aa-vector .maplibregl-ctrl-group {
+  background: var(--glass-strong);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: none;
+  backdrop-filter: blur(14px);
+}
+.aa-vector .maplibregl-ctrl-group button {
+  width: 36px;
+  height: 36px;
+}
+.aa-vector .maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--hair);
+}
+.dark .aa-vector .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+.aa-vector .maplibregl-ctrl-attrib {
+  background: var(--glass) !important;
+  color: var(--muted);
+  font-size: 9px;
+}
+.aa-vector .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+.dark .aa-vector .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+@media (max-width: 767px) {
+  /* keep zoom buttons clear of the mobile list handle */
+  .aa-vector .maplibregl-ctrl-bottom-right {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}

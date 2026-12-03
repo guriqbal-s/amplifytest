@@ -1,13 +1,15 @@
 'use client';
 
-import { ChevronUp, ListFilter, X } from 'lucide-react';
+import { ChevronUp, ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUser } from '@/lib/auth/browser';
+import { areaKey, contains, findCovering, forgetAll, inView, paddedArea, remember, type AreaData } from '@/lib/areaCache';
 import { useBookmarks, useTheme } from '@/lib/hooks';
 import AccountButton from './auth/AccountButton';
-import type { EngineKind, FilterKey, Station, StationsMeta } from '@/lib/types';
+import type { Bounds, EngineKind, FilterKey, Station, StationsMeta } from '@/lib/types';
 import CommandBar from './CommandBar';
 import FilterStrip from './FilterStrip';
+import MobileListSheet from './MobileListSheet';
 import MapEngine, { type FallbackReason } from './map/MapEngine';
 import type { FlyTarget, LatLng, MapViewport } from './map/types';
 import dynamic from 'next/dynamic';
@@ -41,6 +43,20 @@ function urlFor(stationId: string | null, v: View): string {
 }
 const BASE_TITLE = 'AmpAtlas — EV charger locator';
 
+/**
+ * Estimate the visible area from centre + zoom + window size (Web Mercator, 256 px tiles: the app
+ * uses Leaflet's zoom scale everywhere), so stations can start loading before the map has loaded.
+ */
+function approxViewport(v: View, w: number, h: number): MapViewport {
+  const scale = 256 * 2 ** v.zoom;
+  const x = ((v.lng + 180) / 360) * scale;
+  const sin = Math.sin((v.lat * Math.PI) / 180);
+  const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale;
+  const lng = (px: number) => (px / scale) * 360 - 180;
+  const lat = (py: number) => (Math.atan(Math.sinh(Math.PI - (2 * Math.PI * py) / scale)) * 180) / Math.PI;
+  return { west: lng(x - w / 2), east: lng(x + w / 2), north: lat(y - h / 2), south: lat(y + h / 2), zoom: v.zoom, center: { lat: v.lat, lng: v.lng } };
+}
+
 export interface Notice {
   text: string;
   action?: { label: string; run: () => void };
@@ -48,9 +64,11 @@ export interface Notice {
 const MIN_FETCH_ZOOM = 8;
 
 const FALLBACK_COPY: Record<FallbackReason, string> = {
-  no_key: 'No Google Maps key set — staying on Leaflet Free.',
-  google_cap: 'Google free-tier guard reached for this month — switched to Leaflet Free.',
-  error: 'Google Maps unavailable — switched to Leaflet Free.',
+  no_key: 'No Google Maps key set — staying on the free map.',
+  google_cap: 'Google free-tier guard reached for this month — switched to the free map.',
+  error: 'Google Maps unavailable — switched to the free map.',
+  no_webgl: 'Smooth map needs graphics acceleration on this device — using the free map.',
+  vector_error: 'Smooth map could not load — switched to the free map.',
 };
 
 export default function AmpAtlasApp() {
@@ -58,9 +76,23 @@ export default function AmpAtlasApp() {
   const auth = useUser();
   const bookmarks = useBookmarks(auth.user?.id ?? null, auth.ready);
 
-  const [engine, setEngine] = useState<EngineKind>('leaflet');
+  // Map engine: free (Leaflet) by default; "Smooth map" (vector) is remembered per device once chosen.
+  const [engine, setEngineState] = useState<EngineKind>('leaflet');
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('ampatlas:engine') === 'vector') setEngineState('vector');
+    } catch {}
+  }, []);
+  const setEngine = useCallback((e: EngineKind) => {
+    setEngineState(e);
+    try {
+      if (e === 'google') return; // Google is gated per session, never remembered
+      localStorage.setItem('ampatlas:engine', e);
+    } catch {}
+  }, []);
   const [filter, setFilter] = useState<FilterKey>('all');
-  const [stations, setStations] = useState<Station[]>([]);
+  // Stations for the padded area around the view (what the map draws); the list derives "in view" from it.
+  const [areaStations, setAreaStations] = useState<Station[]>([]);
   const [meta, setMeta] = useState<StationsMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<Station | null>(null);
@@ -76,11 +108,25 @@ export default function AmpAtlasApp() {
   // Start where the URL says (shared link / reload); the map is client-only, so no hydration mismatch.
   const [initialView] = useState<View>(() => readUrl().at ?? INITIAL);
   const lastView = useRef<View>(initialView);
+  // Where a (re)created map starts: the URL view at first, then wherever you were when switching map type.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mapStart = useMemo(() => ({ ...lastView.current }), [engine]);
   const pendingSelect = useRef<string | null>(readUrl().s);
   const flyNonce = useRef(0);
 
-  const fly = useCallback((lat: number, lng: number, zoom?: number) => {
-    setFlyTo({ lat, lng, zoom, nonce: ++flyNonce.current });
+  // Kick off station loading immediately from an estimated view; the map's real report replaces it.
+  useEffect(() => {
+    setViewport((v) => v ?? approxViewport(initialView, window.innerWidth, window.innerHeight));
+  }, [initialView]);
+
+  const fly = useCallback((lat: number, lng: number, zoom?: number, offset?: [number, number]) => {
+    setFlyTo({ lat, lng, zoom, offset, nonce: ++flyNonce.current });
+  }, []);
+
+  /** Where an opened station should land: centred in the map area the panels leave visible. */
+  const stationOffset = useCallback((): [number, number] => {
+    if (window.innerWidth < 768) return [0, -(window.innerHeight * 0.62) / 2 + 30]; // above the half-height sheet
+    return [(360 - 424) / 2, 0]; // between the list (left) and the station panel (right)
   }, []);
 
   const say = useCallback((text: string, action?: Notice['action']) => setNotice({ text, action }), []);
@@ -101,66 +147,113 @@ export default function AmpAtlasApp() {
     }, 400);
   }, []);
 
-  // Fetch stations for the viewport (debounced; server caches by snapped bbox).
+  // Load stations for a padded area around the view (see lib/areaCache). Small pans and returning to a
+  // recent area need no request; otherwise a short debounce, keeping current pins/list on screen meanwhile.
+  const areaRef = useRef<AreaData | null>(null);
+  const lastRefresh = useRef(refresh);
+  // The request in progress (if any): a new view inside its area just waits for it instead of restarting.
+  const inflight = useRef<{ box: Bounds; filter: FilterKey; ctrl: AbortController } | null>(null);
+  const fetchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(fetchTimer.current);
+      inflight.current?.ctrl.abort();
+    },
+    [],
+  );
   useEffect(() => {
     if (!viewport) return;
     if (viewport.zoom < MIN_FETCH_ZOOM) {
-      setStations([]);
+      areaRef.current = null;
+      clearTimeout(fetchTimer.current);
+      inflight.current?.ctrl.abort();
+      inflight.current = null;
+      setAreaStations([]);
       return;
     }
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      const ref = userLoc ?? viewport.center;
+    if (lastRefresh.current !== refresh) {
+      lastRefresh.current = refresh;
+      forgetAll(); // a report/photo changed live status: refetch
+      areaRef.current = null;
+      inflight.current?.ctrl.abort();
+      inflight.current = null;
+    }
+    const view = { west: viewport.west, south: viewport.south, east: viewport.east, north: viewport.north };
+    const cur = areaRef.current;
+    if (cur && cur.filter === filter && contains(cur.box, view) && !cur.meta.truncated) return; // already have it
+    const cached = findCovering(view, filter);
+    if (cached) {
+      areaRef.current = cached;
+      setAreaStations(cached.stations);
+      setMeta(cached.meta);
+      return;
+    }
+    const fl = inflight.current;
+    if (fl && fl.filter === filter && contains(fl.box, view)) return; // already on its way
+    const box = paddedArea(view);
+    clearTimeout(fetchTimer.current);
+    fetchTimer.current = setTimeout(async () => {
+      inflight.current?.ctrl.abort(); // a different area is needed now
+      const ctrl = new AbortController();
+      inflight.current = { box, filter, ctrl };
+      const c = { lat: (box.north + box.south) / 2, lng: (box.east + box.west) / 2 };
       const qs = new URLSearchParams({
-        bbox: [viewport.west, viewport.south, viewport.east, viewport.north].map((n) => n.toFixed(4)).join(','),
+        bbox: [box.west, box.south, box.east, box.north].join(','),
         filter,
-        lat: ref.lat.toFixed(3),
-        lng: ref.lng.toFixed(3),
+        lat: c.lat.toFixed(3),
+        lng: c.lng.toFixed(3),
       });
       setLoading(true);
       try {
         const res = await fetch(`/api/stations?${qs}`, { signal: ctrl.signal });
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { stations: Station[]; meta: StationsMeta };
-        setStations(json.stations);
+        const entry: AreaData = { key: areaKey(box, filter), box, filter, stations: json.stations, meta: json.meta, at: Date.now() };
+        remember(entry);
+        areaRef.current = entry;
+        setAreaStations(json.stations);
         setMeta(json.meta);
       } catch (e) {
         if ((e as Error).name !== 'AbortError') say('Could not load chargers — retrying on next move.');
       } finally {
+        if (inflight.current?.ctrl === ctrl) inflight.current = null;
         if (!ctrl.signal.aborted) setLoading(false);
       }
-    }, 380);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [viewport, filter, userLoc, refresh, say]);
+    }, 150);
+  }, [viewport, filter, refresh, say]);
+
+  // The list: stations inside the view, nearest first (to you if located, else to the map centre).
+  const stations = useMemo(() => {
+    if (!viewport || viewport.zoom < MIN_FETCH_ZOOM) return [];
+    const view = { west: viewport.west, south: viewport.south, east: viewport.east, north: viewport.north };
+    return inView(areaStations, view, userLoc ?? viewport.center);
+  }, [areaStations, viewport, userLoc]);
 
   // Keep the open drawer in sync with fresh data; honour a pending "open this bookmark".
   useEffect(() => {
-    setSelected((prev) => (prev ? stations.find((s) => s.id === prev.id) ?? prev : prev));
+    setSelected((prev) => (prev ? areaStations.find((s) => s.id === prev.id) ?? prev : prev));
     if (pendingSelect.current) {
-      const hit = stations.find((s) => s.id === pendingSelect.current);
+      const hit = areaStations.find((s) => s.id === pendingSelect.current);
       if (hit) {
         setSelected(hit);
         pendingSelect.current = null;
         // Opened from a link / Back button: bring it into view (no history push).
-        fly(hit.lat, hit.lng, Math.max(lastView.current.zoom, 14));
+        fly(hit.lat, hit.lng, Math.max(lastView.current.zoom, 14), stationOffset());
       }
     }
-  }, [stations, fly]);
+  }, [areaStations, fly, stationOffset]);
 
   const select = useCallback(
     (s: Station, opts: { fromHistory?: boolean } = {}) => {
       setSelected(s);
       setSheetOpen(false);
-      fly(s.lat, s.lng, Math.max(lastView.current.zoom, 14));
+      fly(s.lat, s.lng, Math.max(lastView.current.zoom, 14), stationOffset());
       if (!opts.fromHistory && new URLSearchParams(window.location.search).get('s') !== s.id) {
         const v = { lat: s.lat, lng: s.lng, zoom: Math.max(lastView.current.zoom, 14) };
         window.history.pushState({ aa: 'station', id: s.id }, '', urlFor(s.id, v));
       }
     },
-    [fly],
+    [fly, stationOffset],
   );
 
   /** Close the drawer. If we opened it (history entry), go Back so the stack stays tidy. */
@@ -172,7 +265,7 @@ export default function AmpAtlasApp() {
 
   // Browser Back/Forward: sync the open station with the URL.
   const stationsRef = useRef<Station[]>([]);
-  stationsRef.current = stations;
+  stationsRef.current = areaStations;
   useEffect(() => {
     const onPop = () => {
       const { s: id } = readUrl();
@@ -184,6 +277,11 @@ export default function AmpAtlasApp() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [select]);
+
+  // Home-screen shortcut "Saved stations" opens /?tab=saved.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'saved') setTab('saved');
+  }, []);
 
   // Tab title follows the open station.
   useEffect(() => {
@@ -208,10 +306,10 @@ export default function AmpAtlasApp() {
   const selectById = useCallback(
     (id: string | null) => {
       if (!id) return closeStation();
-      const s = stations.find((x) => x.id === id);
+      const s = areaStations.find((x) => x.id === id);
       if (s) select(s);
     },
-    [stations, select, closeStation],
+    [areaStations, select, closeStation],
   );
 
   function locate() {
@@ -235,7 +333,7 @@ export default function AmpAtlasApp() {
   const onFallback = useCallback((reason: FallbackReason) => {
     setEngine('leaflet');
     setNotice({ text: FALLBACK_COPY[reason] });
-  }, []);
+  }, [setEngine]);
 
   const savedItems = bookmarks.items;
   const shown = useMemo(() => stations.slice(0, 150), [stations]);
@@ -308,14 +406,14 @@ export default function AmpAtlasApp() {
         <MapEngine
           engine={engine}
           onFallback={onFallback}
-          stations={shown}
+          stations={areaStations /* whole padded area: pins are already there when you pan */}
           selectedId={selected?.id ?? null}
           onSelect={selectById}
           onViewportChange={onViewportChange}
           flyTo={flyTo}
           userLocation={userLoc}
           theme={theme}
-          initial={initialView}
+          initial={mapStart}
         />
       </div>
 
@@ -363,19 +461,7 @@ export default function AmpAtlasApp() {
           <ChevronUp size={14} className="text-muted" />
         </button>
       )}
-      {sheetOpen && !selected && (
-        <section className="glass-strong fixed inset-x-0 bottom-0 z-30 flex max-h-[62dvh] flex-col rounded-t-3xl pb-[env(safe-area-inset-bottom)] animate-sheet-up md:hidden">
-          <button
-            type="button"
-            aria-label="Close list"
-            onClick={() => setSheetOpen(false)}
-            className="absolute right-3 top-3 btn-ghost !h-8 !w-8 !px-0"
-          >
-            <X size={15} />
-          </button>
-          {listBody}
-        </section>
-      )}
+      {sheetOpen && !selected && <MobileListSheet onClose={() => setSheetOpen(false)}>{listBody}</MobileListSheet>}
 
       {tooFar && (
         <div className="glass mono pointer-events-none absolute left-1/2 top-[8.25rem] z-10 -translate-x-1/2 rounded-full px-3 py-1.5 text-[11px] text-muted animate-fade-in md:left-[calc(50%+170px)]">

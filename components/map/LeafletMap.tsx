@@ -50,7 +50,11 @@ function FlyController({ flyTo }: Pick<MapAdapterProps, 'flyTo'>) {
   const map = useMap();
   useEffect(() => {
     if (!flyTo) return;
-    map.flyTo([flyTo.lat, flyTo.lng], flyTo.zoom ?? Math.max(map.getZoom(), 13), { duration: 0.8 });
+    const zoom = flyTo.zoom ?? Math.max(map.getZoom(), 13);
+    // Leaflet has no flyTo offset: move the centre so the target lands `offset` px from it.
+    const [dx, dy] = flyTo.offset ?? [0, 0];
+    const target = map.unproject(map.project([flyTo.lat, flyTo.lng], zoom).subtract([dx, dy]), zoom);
+    map.flyTo(target, zoom, { duration: 0.8 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flyTo?.nonce]);
   return null;

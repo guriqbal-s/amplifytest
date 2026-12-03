@@ -1,6 +1,6 @@
 # AmpAtlas
 
- EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default, optional Google Maps, Supabase/PostGIS, Cloudinary photos.
+ EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default with an opt-in "Smooth map" (MapLibre vector), optional Google Maps, Supabase/PostGIS, Cloudinary photos.
 
 Runs with **zero keys** on built-in demo data (14 placeholder stations — not real chargers). Add keys to go live.
 
@@ -33,7 +33,9 @@ app/api/amenities     Overpass POIs around a station (OSM, ODbL), 24 h cache
 app/api/conditions    Weather now (Open-Meteo, 15 min cache) + elevation & climb from you (Open-Elevation → Open-Meteo fallback)
 app/api/bookmarks     Signed-in users' synced bookmarks
 app/api/usage         Monthly Google SKU counters (GET) + map-load reservation (POST)
-components/map/       MapEngine → LeafletMap (default) | GoogleMapAdapter, same MapAdapterProps contract
+components/map/       MapEngine → LeafletMap (default) | VectorMap ("Smooth map": MapLibre, opt-in, hardware WebGL only) | GoogleMapAdapter; same MapAdapterProps contract
+lib/areaCache.ts      Padded, grid-snapped station areas + recent-area LRU (small pans need no request)
+app/manifest.ts, public/sw.js   Installable PWA: manifest, icons, offline shell (API data never cached)
 lib/store.ts          The ONLY file that talks to the database
 lib/ocpi.ts           Typed OCPI 2.2.1 / CPO webhook stubs (not wired to any operator)
 supabase/schema.sql   PostGIS tables, GiST index, stations_in_bbox (ST_Distance), stations_near (ST_DWithin), RLS

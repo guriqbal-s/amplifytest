@@ -2,12 +2,13 @@
 
 import { Bookmark, BookmarkCheck, Camera, Check, Navigation, Share2, X } from 'lucide-react';
 import { CldImage, CldUploadWidget } from 'next-cloudinary';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatKw } from '@/lib/format';
 import { PLUG_LABEL, type ReportKind, type Station } from '@/lib/types';
 import { STATUS_COLOR, STATUS_LABEL } from '@/lib/status';
 import AmenitiesPanel from './AmenitiesPanel';
 import ConditionsPanel from './ConditionsPanel';
+import { useBottomSheet } from './useBottomSheet';
 
 interface Props {
   station: Station;
@@ -41,8 +42,7 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
   const [route, setRoute] = useState<{ distanceKm: number; durationMin: number; estimated: boolean } | null>(null);
   const [pending, setPending] = useState<ReportKind | null>(null);
   const [sent, setSent] = useState<ReportKind | null>(null); // optimistic "✓" on the tapped button
-  const [dragY, setDragY] = useState(0);
-  const drag = useRef<{ startY: number } | null>(null);
+  const sheet = useBottomSheet({ initial: 'half', onDismiss: onClose });
 
   useEffect(() => {
     setRoute(null);
@@ -118,29 +118,21 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
 
   return (
     <aside
+      ref={sheet.sheetRef}
       role="dialog"
       aria-label={`${s.name} details`}
-      style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
+      style={sheet.sheetStyle}
       className="glass-strong fixed inset-x-0 bottom-0 z-40 flex max-h-[82dvh] flex-col rounded-t-3xl animate-sheet-up md:inset-y-3 md:bottom-3 md:left-auto md:right-3 md:max-h-none md:w-[400px] md:rounded-3xl md:animate-slide-in"
     >
-      {/* mobile grab handle: drag down to dismiss */}
-      <div
-        className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center md:hidden"
-        onPointerDown={(e) => {
-          drag.current = { startY: e.clientY };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => drag.current && setDragY(Math.max(0, e.clientY - drag.current.startY))}
-        onPointerUp={() => {
-          if (dragY > 110) onClose();
-          setDragY(0);
-          drag.current = null;
-        }}
-      >
-        <span className="h-1 w-10 rounded-full bg-fg/20" />
+      {/* mobile grab handle: drag to resize (peek / half / full), flick down to dismiss, tap to step */}
+      <div {...sheet.handleProps} className="flex h-7 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing md:hidden">
+        <span className="h-1 w-10 rounded-full bg-fg/25" />
       </div>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 md:pt-5">
+      <div
+        style={sheet.contentStyle}
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 md:pt-5"
+      >
         {/* Header */}
         <header className="space-y-2">
           <div className="flex items-start justify-between gap-3">

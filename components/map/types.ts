@@ -14,6 +14,8 @@ export interface FlyTarget {
   lng: number;
   zoom?: number;
   nonce: number;
+  /** Pixels to shift the target from the map's centre (e.g. above a bottom sheet). */
+  offset?: [number, number];
 }
 
 export interface LatLng {

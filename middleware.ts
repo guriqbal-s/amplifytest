@@ -24,6 +24,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // Skip static files and the high-traffic public map APIs, which don't need a session.
   matcher: [
-    '/((?!_next/static|_next/image|favicon|api/health|api/stations|api/geocode|api/route|api/amenities|api/conditions|api/usage|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    '/((?!_next/static|_next/image|favicon|sw\\.js|manifest\\.webmanifest|offline|api/health|api/stations|api/geocode|api/route|api/amenities|api/conditions|api/usage|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };

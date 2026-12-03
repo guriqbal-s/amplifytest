@@ -134,7 +134,8 @@ export default function CommandBar({
           {locating ? <Loader2 size={16} className="animate-spin" /> : <Crosshair size={16} />}
         </button>
         <div role="group" aria-label="Map engine" className="flex items-center rounded-full border p-0.5">
-          {seg('leaflet', 'Leaflet Free', 'Free')}
+          {seg('leaflet', 'Free map', 'Free')}
+          {seg('vector', 'Smooth map', 'Smooth')}
           {seg('google', 'Google Maps', 'G')}
         </div>
         <button type="button" onClick={onToggleTheme} aria-label="Toggle theme" className="btn-ghost !h-9 !w-9 !px-0">

@@ -1,7 +1,8 @@
 export type PlugType = 'CCS2' | 'Type2AC' | 'BharatAC001' | 'BharatDC001' | 'CHAdeMO' | 'GBT' | 'Other';
 export type StationStatus = 'operational' | 'busy' | 'offline' | 'unknown';
 export type ReportKind = 'operational' | 'busy' | 'offline';
-export type EngineKind = 'leaflet' | 'google';
+/** 'leaflet' = free raster map (default), 'vector' = opt-in "Smooth map" (MapLibre), 'google' = gated Google Maps. */
+export type EngineKind = 'leaflet' | 'vector' | 'google';
 
 export const PLUG_LABEL: Record<PlugType, string> = {
   CCS2: 'CCS2',

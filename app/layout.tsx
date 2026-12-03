@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import PwaRegister from '@/components/PwaRegister';
 import './globals.css';
 
 // Self-hosted variable fonts via next/font: preloaded, hashed, with size-adjusted fallbacks (no layout shift).
@@ -22,7 +23,13 @@ const mono = localFont({
 export const metadata: Metadata = {
   title: 'AmpAtlas — EV charger locator',
   description: 'Find EV chargers across India and beyond. Fast, free-tier-first, crowd-verified.',
-  icons: { icon: '/favicon.svg' },
+  icons: {
+    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
+  },
+  // iPhone "Add to Home Screen": full-screen, dark status bar, short name under the icon.
+  appleWebApp: { capable: true, title: 'AmpAtlas', statusBarStyle: 'black-translucent' },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
@@ -44,7 +51,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="overflow-hidden bg-bg font-sans text-fg">{children}</body>
+      <body className="overflow-hidden bg-bg font-sans text-fg">
+        {children}
+        <PwaRegister />
+      </body>
     </html>
   );
 }
