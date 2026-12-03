@@ -74,3 +74,6 @@ echo
 echo "Done. Log out and back in so '${TARGET_USER}' can use docker without sudo, then:"
 echo "  cp .env.example .env    # fill in your keys"
 echo "  docker compose up -d --build"
+echo
+echo "HTTPS: point your domain's DNS A record at this server's Elastic IP and open"
+echo "ports 80 + 443 in the security group; Caddy then gets the certificate itself."

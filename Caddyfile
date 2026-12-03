@@ -1,0 +1,22 @@
+# HTTPS in front of AmpAtlas. Caddy gets and renews a free Let's Encrypt certificate
+# automatically. Needs: DNS A record for the domain (and www) → this server's IP,
+# and ports 80 + 443 open in the EC2 security group.
+# Domain comes from SITE_DOMAIN in .env (default ampatlas.live).
+
+{$SITE_DOMAIN:ampatlas.live} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# Caddy sets X-Forwarded-For / -Proto / -Host, which the app uses for
+	# rate limiting and for links in auth emails.
+	reverse_proxy web:3000
+}
+
+# www → apex
+www.{$SITE_DOMAIN:ampatlas.live} {
+	redir https://{$SITE_DOMAIN:ampatlas.live}{uri} permanent
+}

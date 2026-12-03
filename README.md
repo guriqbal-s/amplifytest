@@ -94,7 +94,12 @@ cp .env.example .env              # fill in your keys
 docker compose up -d --build
 docker compose logs -f            # watch it start; `docker compose ps` shows health
 ```
-Open port 3000 in the instance's security group (or put Nginx/Caddy or an ALB in front for HTTPS on 443). Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
+**HTTPS** is built in: the `caddy` service serves `https://$SITE_DOMAIN` (default `ampatlas.live`) with an automatic Let's Encrypt certificate and redirects `www.` to it. Before the first start:
+1. Attach an **Elastic IP** to the instance and point the domain's DNS **A record** (`@`) at it; `www` as a CNAME to the apex (or a second A record). Remove any registrar parking/forwarding.
+2. Security group: allow inbound **80** and **443** (TCP, plus UDP 443 for HTTP/3) from anywhere; port 3000 no longer needs to be open (the app listens on `127.0.0.1:3000` only).
+3. `docker compose up -d --build`, then `docker compose logs -f caddy` should show "certificate obtained successfully".
+
+Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain in Supabase Auth URL configuration and your tile provider. Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
 
 ## Licensing & fair-use notes (read before launching publicly)
 
