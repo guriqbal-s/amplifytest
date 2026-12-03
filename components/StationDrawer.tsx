@@ -1,8 +1,9 @@
 'use client';
 
-import { Bookmark, BookmarkCheck, Camera, Navigation, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Camera, Check, Navigation, Share2, X } from 'lucide-react';
 import { CldImage, CldUploadWidget } from 'next-cloudinary';
 import { useEffect, useRef, useState } from 'react';
+import { formatKw } from '@/lib/format';
 import { PLUG_LABEL, type ReportKind, type Station } from '@/lib/types';
 import { STATUS_COLOR, STATUS_LABEL } from '@/lib/status';
 import AmenitiesPanel from './AmenitiesPanel';
@@ -16,6 +17,8 @@ interface Props {
   onClose: () => void;
   onChanged: (patch?: Partial<Station>) => void;
   onNotice: (m: string) => void;
+  /** Shareable link to this station (also what the address bar shows while it's open). */
+  shareUrl: string;
 }
 
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -34,9 +37,10 @@ function timeAgo(iso?: string | null) {
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
 
-export default function StationDrawer({ station: s, userLocation, bookmarked, onToggleBookmark, onClose, onChanged, onNotice }: Props) {
+export default function StationDrawer({ station: s, userLocation, bookmarked, onToggleBookmark, onClose, onChanged, onNotice, shareUrl }: Props) {
   const [route, setRoute] = useState<{ distanceKm: number; durationMin: number; estimated: boolean } | null>(null);
   const [pending, setPending] = useState<ReportKind | null>(null);
+  const [sent, setSent] = useState<ReportKind | null>(null); // optimistic "✓" on the tapped button
   const [dragY, setDragY] = useState(0);
   const drag = useRef<{ startY: number } | null>(null);
 
@@ -51,18 +55,23 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
     return () => ctrl.abort();
   }, [s.id, s.lat, s.lng, userLocation]);
 
+  /** Optimistic: the button confirms instantly (with a tiny haptic tick); rolled back if the server refuses. */
   async function report(kind: ReportKind) {
     setPending(kind);
+    setSent(kind);
+    navigator.vibrate?.(12);
+    onNotice('Thanks — report recorded.');
     try {
       const res = await fetch('/api/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stationId: s.id, kind }),
       });
-      const j = (await res.json()) as { error?: string };
-      if (!res.ok) onNotice(j.error ?? 'Could not submit report.');
-      else {
-        onNotice('Thanks — report recorded.');
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setSent(null);
+        onNotice(j.error ?? 'Could not submit report.');
+      } else {
         onChanged({
           status: kind,
           verified: kind === 'operational',
@@ -70,9 +79,21 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
         });
       }
     } catch {
-      onNotice('Network error — try again.');
+      setSent(null);
+      onNotice('Network error — report not sent. Try again.');
     } finally {
       setPending(null);
+    }
+  }
+
+  async function share() {
+    const data = { title: `${s.name} — AmpAtlas`, text: `EV charger: ${s.name}`, url: shareUrl };
+    try {
+      if (navigator.share) return void (await navigator.share(data));
+      await navigator.clipboard.writeText(shareUrl);
+      onNotice('Link copied.');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') onNotice('Could not share this link.');
     }
   }
 
@@ -126,9 +147,14 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
             <span className="mono rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted">
               {s.operator ?? 'Independent'}
             </span>
-            <button type="button" onClick={onClose} aria-label="Close" className="btn-ghost !h-8 !w-8 !px-0">
-              <X size={15} />
-            </button>
+            <div className="flex shrink-0 gap-1.5">
+              <button type="button" onClick={share} aria-label="Share this charger" title="Share" className="btn-ghost !h-8 !w-8 !px-0">
+                <Share2 size={14} />
+              </button>
+              <button type="button" onClick={onClose} aria-label="Close" className="btn-ghost !h-8 !w-8 !px-0">
+                <X size={15} />
+              </button>
+            </div>
           </div>
           <h2 className="text-[20px] font-semibold leading-tight tracking-tight">{s.name}</h2>
           {s.address && <p className="text-[12px] text-muted">{s.address}</p>}
@@ -144,7 +170,7 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
           <div className="mono flex gap-4 border-t pt-3 text-[11px] text-muted">
             <span>
               <span className="label block">Max</span>
-              <span className="text-[15px] text-fg">{s.maxKw}</span> kW
+              <span className="text-[15px] text-fg">{formatKw(s.maxKw)}</span> kW
             </span>
             <span>
               <span className="label block">Drive</span>
@@ -181,7 +207,7 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
                     <td className="py-2 font-sans text-[12px]">
                       {PLUG_LABEL[c.plug]} <span className="text-[10px] text-muted">{c.current}</span>
                     </td>
-                    <td className={`py-2 text-right ${c.current === 'DC' && c.powerKw >= 50 ? 'text-sel' : ''}`}>{c.powerKw}</td>
+                    <td className={`py-2 text-right ${c.current === 'DC' && c.powerKw >= 50 ? 'text-sel' : ''}`}>{formatKw(c.powerKw)}</td>
                     <td className="py-2 text-right">{c.bays}</td>
                     <td className="py-2 text-right">{c.tariffInrPerKwh != null ? c.tariffInrPerKwh.toFixed(1) : '—'}</td>
                   </tr>
@@ -204,12 +230,19 @@ export default function StationDrawer({ station: s, userLocation, bookmarked, on
               <button
                 key={r.kind}
                 type="button"
-                disabled={pending !== null}
+                disabled={pending !== null || sent !== null}
                 onClick={() => report(r.kind)}
-                className="btn-ghost !h-auto flex-col !gap-1 !rounded-xl !px-1 !py-2 text-center text-[11px] leading-tight"
+                aria-pressed={sent === r.kind}
+                className={`btn-ghost !h-auto flex-col !gap-1 !rounded-xl !px-1 !py-2 text-center text-[11px] leading-tight transition-colors duration-150 ${
+                  sent === r.kind ? '!bg-fg/10 !opacity-100' : ''
+                }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: r.color }} />
-                {pending === r.kind ? 'Sending…' : r.label}
+                {sent === r.kind ? (
+                  <Check size={12} aria-hidden />
+                ) : (
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: r.color }} />
+                )}
+                {sent === r.kind ? 'Reported' : r.label}
               </button>
             ))}
           </div>

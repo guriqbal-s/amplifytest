@@ -58,7 +58,10 @@ export function useBookmarks(userId: string | null, authReady = true) {
   const prevUser = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady) {
+      setItems(readLocal()); // show this device's bookmarks instantly; account sync follows
+      return;
+    }
     const was = prevUser.current;
     prevUser.current = userId;
 

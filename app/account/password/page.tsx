@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { AuthCard, Field, FormMessage, NotEnabled, SubmitButton } from '@/components/auth/AuthCard';
-import { getBrowserSupabase, useUser } from '@/lib/auth/browser';
+import { useUser } from '@/lib/auth/browser';
+import { getBrowserSupabase } from '@/lib/auth/client';
 import { MIN_PASSWORD } from '@/lib/auth/config';
 
 /** Set a new password: reached from the reset-password email, or from the account page. */

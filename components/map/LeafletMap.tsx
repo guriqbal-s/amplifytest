@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import type { Station } from '@/lib/types';
 import type { MapAdapterProps } from './types';
+import { formatKw } from '@/lib/format';
 import { pinHtml } from './pins';
 
 // Default: Stadia Maps (no key needed on localhost; for a public domain register it in a
@@ -113,7 +114,7 @@ function ClusterLayer({ stations, selectedId, onSelect }: Pick<MapAdapterProps, 
       const marker = L.marker([s.lat, s.lng], {
         icon: pinIcon(s, s.id === selectedRef.current),
         keyboard: false,
-        title: `${s.name} · ${s.maxKw} kW`,
+        title: s.maxKw > 0 ? `${s.name} · ${formatKw(s.maxKw)} kW` : s.name,
       });
       marker.on('click', () => onSelectRef.current(s.id));
       markers.current.set(s.id, { marker, station: s });

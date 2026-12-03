@@ -10,10 +10,41 @@ import CommandBar from './CommandBar';
 import FilterStrip from './FilterStrip';
 import MapEngine, { type FallbackReason } from './map/MapEngine';
 import type { FlyTarget, LatLng, MapViewport } from './map/types';
-import StationDrawer from './StationDrawer';
+import dynamic from 'next/dynamic';
+
+// Loaded on first open: keeps the Cloudinary upload widget (~150 kB) and the drawer out of the first load.
+const StationDrawer = dynamic(() => import('./StationDrawer'), { ssr: false });
+const preloadDrawer = () => void import('./StationDrawer');
 import StationList from './StationList';
 
 const INITIAL = { lat: 28.6139, lng: 77.209, zoom: 11 }; // New Delhi
+
+/*
+ * URL state: `?s=<stationId>&at=<lat>,<lng>,<zoom>`.
+ * Opening a station pushes a history entry (so the phone's Back button closes it),
+ * panning updates `at` in place, and every open station is a shareable link.
+ */
+type View = { lat: number; lng: number; zoom: number };
+function readUrl(): { s: string | null; at: View | null } {
+  if (typeof window === 'undefined') return { s: null, at: null };
+  const q = new URLSearchParams(window.location.search);
+  const id = q.get('s');
+  const [lat, lng, zoom] = (q.get('at') ?? '').split(',').map(Number);
+  const at = [lat, lng, zoom].every(Number.isFinite) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng, zoom: Math.min(19, Math.max(3, zoom)) } : null;
+  return { s: id && /^[\w:.-]{1,64}$/.test(id) ? id : null, at };
+}
+function urlFor(stationId: string | null, v: View): string {
+  const q = new URLSearchParams();
+  if (stationId) q.set('s', stationId);
+  q.set('at', `${v.lat.toFixed(5)},${v.lng.toFixed(5)},${Math.round(v.zoom)}`);
+  return `/?${q.toString().replace(/%2C/g, ',')}`;
+}
+const BASE_TITLE = 'AmpAtlas — EV charger locator';
+
+export interface Notice {
+  text: string;
+  action?: { label: string; run: () => void };
+}
 const MIN_FETCH_ZOOM = 8;
 
 const FALLBACK_COPY: Record<FallbackReason, string> = {
@@ -39,27 +70,35 @@ export default function AmpAtlasApp() {
   const [viewport, setViewport] = useState<MapViewport | null>(null);
   const [tab, setTab] = useState<'nearby' | 'saved'>('nearby');
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [refresh, setRefresh] = useState(0);
 
-  const lastView = useRef(INITIAL);
-  const pendingSelect = useRef<string | null>(null);
+  // Start where the URL says (shared link / reload); the map is client-only, so no hydration mismatch.
+  const [initialView] = useState<View>(() => readUrl().at ?? INITIAL);
+  const lastView = useRef<View>(initialView);
+  const pendingSelect = useRef<string | null>(readUrl().s);
   const flyNonce = useRef(0);
 
   const fly = useCallback((lat: number, lng: number, zoom?: number) => {
     setFlyTo({ lat, lng, zoom, nonce: ++flyNonce.current });
   }, []);
 
-  const say = useCallback((m: string) => setNotice(m), []);
+  const say = useCallback((text: string, action?: Notice['action']) => setNotice({ text, action }), []);
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 3800);
+    const t = setTimeout(() => setNotice(null), notice.action ? 6000 : 3800);
     return () => clearTimeout(t);
   }, [notice]);
 
+  const urlTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onViewportChange = useCallback((v: MapViewport) => {
     lastView.current = { lat: v.center.lat, lng: v.center.lng, zoom: v.zoom };
     setViewport(v);
+    clearTimeout(urlTimer.current);
+    urlTimer.current = setTimeout(() => {
+      const id = new URLSearchParams(window.location.search).get('s');
+      window.history.replaceState(window.history.state, '', urlFor(id, lastView.current));
+    }, 400);
   }, []);
 
   // Fetch stations for the viewport (debounced; server caches by snapped bbox).
@@ -105,26 +144,74 @@ export default function AmpAtlasApp() {
       if (hit) {
         setSelected(hit);
         pendingSelect.current = null;
+        // Opened from a link / Back button: bring it into view (no history push).
+        fly(hit.lat, hit.lng, Math.max(lastView.current.zoom, 14));
       }
     }
-  }, [stations]);
+  }, [stations, fly]);
 
   const select = useCallback(
-    (s: Station) => {
+    (s: Station, opts: { fromHistory?: boolean } = {}) => {
       setSelected(s);
       setSheetOpen(false);
       fly(s.lat, s.lng, Math.max(lastView.current.zoom, 14));
+      if (!opts.fromHistory && new URLSearchParams(window.location.search).get('s') !== s.id) {
+        const v = { lat: s.lat, lng: s.lng, zoom: Math.max(lastView.current.zoom, 14) };
+        window.history.pushState({ aa: 'station', id: s.id }, '', urlFor(s.id, v));
+      }
     },
     [fly],
   );
 
+  /** Close the drawer. If we opened it (history entry), go Back so the stack stays tidy. */
+  const closeStation = useCallback(() => {
+    setSelected(null);
+    if (window.history.state?.aa === 'station') window.history.back();
+    else window.history.replaceState(null, '', urlFor(null, lastView.current));
+  }, []);
+
+  // Browser Back/Forward: sync the open station with the URL.
+  const stationsRef = useRef<Station[]>([]);
+  stationsRef.current = stations;
+  useEffect(() => {
+    const onPop = () => {
+      const { s: id } = readUrl();
+      if (!id) return setSelected(null);
+      const hit = stationsRef.current.find((x) => x.id === id);
+      if (hit) select(hit, { fromHistory: true });
+      else pendingSelect.current = id;
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [select]);
+
+  // Tab title follows the open station.
+  useEffect(() => {
+    document.title = selected ? `${selected.name} — AmpAtlas` : BASE_TITLE;
+  }, [selected]);
+
+  // Warm the drawer chunk on the first sign of intent (touch, pointer move, key), so the first tap
+  // opens instantly without the chunk competing with initial page load.
+  useEffect(() => {
+    const go = () => {
+      preloadDrawer();
+      window.removeEventListener('pointerdown', go);
+      window.removeEventListener('pointermove', go);
+      window.removeEventListener('keydown', go);
+    };
+    window.addEventListener('pointerdown', go, { passive: true });
+    window.addEventListener('pointermove', go, { passive: true });
+    window.addEventListener('keydown', go);
+    return go;
+  }, []);
+
   const selectById = useCallback(
     (id: string | null) => {
-      if (!id) return setSelected(null);
+      if (!id) return closeStation();
       const s = stations.find((x) => x.id === id);
       if (s) select(s);
     },
-    [stations, select],
+    [stations, select, closeStation],
   );
 
   function locate() {
@@ -147,7 +234,7 @@ export default function AmpAtlasApp() {
 
   const onFallback = useCallback((reason: FallbackReason) => {
     setEngine('leaflet');
-    setNotice(FALLBACK_COPY[reason]);
+    setNotice({ text: FALLBACK_COPY[reason] });
   }, []);
 
   const savedItems = bookmarks.items;
@@ -181,7 +268,8 @@ export default function AmpAtlasApp() {
             stations={shown}
             selectedId={selected?.id ?? null}
             onSelect={select}
-            empty={tooFar ? 'Zoom in to load chargers.' : loading ? 'Loading…' : 'No chargers match this view.'}
+            loading={(loading || meta === null) && !tooFar}
+            empty={tooFar ? 'Zoom in to load chargers.' : 'No chargers match this view.'}
           />
         ) : savedItems.length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-muted">Bookmark a station to keep it here.</p>
@@ -227,7 +315,7 @@ export default function AmpAtlasApp() {
           flyTo={flyTo}
           userLocation={userLoc}
           theme={theme}
-          initial={lastView.current}
+          initial={initialView}
         />
       </div>
 
@@ -301,10 +389,15 @@ export default function AmpAtlasApp() {
           station={selected}
           userLocation={userLoc}
           bookmarked={bookmarks.has(selected.id)}
-          onToggleBookmark={() =>
-            bookmarks.toggle({ id: selected.id, name: selected.name, lat: selected.lat, lng: selected.lng, maxKw: selected.maxKw })
-          }
-          onClose={() => setSelected(null)}
+          onToggleBookmark={() => {
+            const b = { id: selected.id, name: selected.name, lat: selected.lat, lng: selected.lng, maxKw: selected.maxKw };
+            const removing = bookmarks.has(b.id);
+            bookmarks.toggle(b);
+            navigator.vibrate?.(8);
+            say(removing ? 'Bookmark removed.' : 'Saved to bookmarks.', removing ? { label: 'Undo', run: () => bookmarks.toggle(b) } : undefined);
+          }}
+          onClose={closeStation}
+          shareUrl={`${typeof window === 'undefined' ? '' : window.location.origin}${urlFor(selected.id, { lat: selected.lat, lng: selected.lng, zoom: 15 })}`}
           onChanged={(patch) => {
             if (patch) setSelected((p) => (p ? { ...p, ...patch } : p));
             setRefresh((n) => n + 1);
@@ -316,9 +409,21 @@ export default function AmpAtlasApp() {
       {notice && (
         <div
           role="status"
-          className="glass-strong mono absolute bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full px-4 py-2 text-[12px] animate-fade-in md:bottom-6"
+          className="glass-strong mono absolute bottom-20 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-4 pr-2 text-[12px] animate-fade-in md:bottom-6"
         >
-          {notice}
+          <span className={notice.action ? '' : 'pr-2'}>{notice.text}</span>
+          {notice.action && (
+            <button
+              type="button"
+              onClick={() => {
+                notice.action?.run();
+                setNotice(null);
+              }}
+              className="rounded-full bg-fg px-3 py-1 text-[12px] font-semibold text-bg"
+            >
+              {notice.action.label}
+            </button>
+          )}
         </div>
       )}
     </main>

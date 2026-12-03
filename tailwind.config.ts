@@ -18,8 +18,8 @@ const config: Config = {
         bad: 'var(--st-off)',
       },
       fontFamily: {
-        sans: ['"Inter Variable"', 'Inter', 'SF Pro Display', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono Variable"', 'JetBrains Mono', 'SF Mono', 'ui-monospace', 'monospace'],
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
       },
       borderColor: { DEFAULT: 'var(--hair)' },
       keyframes: {

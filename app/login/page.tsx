@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { AuthCard, Field, FormMessage, NotEnabled, SubmitButton } from '@/components/auth/AuthCard';
-import { getBrowserSupabase } from '@/lib/auth/browser';
+import { getBrowserSupabase } from '@/lib/auth/client';
 import { MIN_PASSWORD, safeNext } from '@/lib/auth/config';
 
 function friendly(msg: string): string {

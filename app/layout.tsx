@@ -1,7 +1,23 @@
 import type { Metadata, Viewport } from 'next';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/jetbrains-mono';
+import localFont from 'next/font/local';
 import './globals.css';
+
+// Self-hosted variable fonts via next/font: preloaded, hashed, with size-adjusted fallbacks (no layout shift).
+// Same woff2 files as before (from @fontsource-variable), latin subset only.
+const inter = localFont({
+  src: '../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+  variable: '--font-sans',
+  weight: '100 900',
+  display: 'swap',
+  fallback: ['system-ui', 'Segoe UI', 'sans-serif'],
+});
+const mono = localFont({
+  src: '../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2',
+  variable: '--font-mono',
+  weight: '100 800',
+  display: 'swap',
+  fallback: ['ui-monospace', 'SF Mono', 'monospace'],
+});
 
 export const metadata: Metadata = {
   title: 'AmpAtlas — EV charger locator',
@@ -24,7 +40,7 @@ const themeScript = `try{var t=localStorage.getItem('ampatlas:theme');if(!t)t=ma
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${mono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

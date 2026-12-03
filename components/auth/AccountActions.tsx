@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { getBrowserSupabase } from '@/lib/auth/browser';
+import { getBrowserSupabase } from '@/lib/auth/client';
 import { Field, FormMessage } from './AuthCard';
 
 export default function AccountActions({ initialName, initialAlerts }: { initialName: string; initialAlerts: boolean }) {
