@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { EngineKind } from '@/lib/types';
 import type { MapAdapterProps } from './types';
 
@@ -54,7 +54,7 @@ const GATE_KEY = 'ampatlas:gmaps-gate';
  * monthly counter still has headroom — checked once per browser session,
  * which matches how Maps JS "map loads" are billed.
  */
-export default function MapEngine({ engine, onFallback, ...adapterProps }: Props) {
+function MapEngine({ engine, onFallback, ...adapterProps }: Props) {
   const [googleOk, setGoogleOk] = useState(false);
 
   // Smooth map requested on a device without hardware WebGL → stay on Leaflet and say why.
@@ -102,7 +102,10 @@ export default function MapEngine({ engine, onFallback, ...adapterProps }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, hasKey]);
 
-  if (engine === 'google' && googleOk) return <GoogleMapAdapter {...adapterProps} />;
+  if (engine === 'google' && googleOk) return <GoogleMapAdapter {...adapterProps} onFail={() => onFallback('error')} />;
   if (vectorOk) return <VectorMap {...adapterProps} onFail={() => onFallback('vector_error')} />;
   return <LeafletMap {...adapterProps} />;
 }
+
+// The map only re-renders when its own inputs change, not on every toast or list update.
+export default memo(MapEngine);

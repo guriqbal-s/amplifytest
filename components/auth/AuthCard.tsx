@@ -7,8 +7,9 @@ export function AuthCard({ title, subtitle, children, footer }: { title: string;
     <div className="fixed inset-0 overflow-y-auto bg-bg">
       <div className="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center px-5 py-10">
         <Link href="/" className="mb-8 flex items-center gap-2 self-start">
-          <span className="mono text-[13px] font-semibold tracking-tight">AMPATLAS</span>
-          <span className="label">EV · IN</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/favicon.svg" alt="" width={28} height={28} />
+          <span className="text-[17px] font-semibold tracking-tight">AmpAtlas</span>
         </Link>
         <div className="glass-strong rounded-3xl p-6">
           <h1 className="text-[20px] font-semibold tracking-tight">{title}</h1>

@@ -23,11 +23,11 @@ export function PlugPills({ station, max = 3 }: { station: Station; max?: number
   return (
     <div className="flex flex-wrap items-center gap-1">
       {plugs.slice(0, max).map((p) => (
-        <span key={p} className="mono rounded-full border px-1.5 py-0.5 text-[10px] text-muted">
+        <span key={p} className="rounded-full border px-2 py-0.5 text-[11px] text-muted">
           {PLUG_LABEL[p]}
         </span>
       ))}
-      {plugs.length > max && <span className="mono text-[10px] text-muted">+{plugs.length - max}</span>}
+      {plugs.length > max && <span className="text-[11px] text-muted">+{plugs.length - max}</span>}
     </div>
   );
 }
@@ -65,7 +65,7 @@ const Row = memo(function Row({
 }) {
   const known = hasKnownPower(s);
   return (
-    <li>
+    <li className="row-lazy">
       <button
         type="button"
         onClick={() => onSelect(s)}
@@ -77,7 +77,7 @@ const Row = memo(function Row({
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <StatusDot s={s.status} />
-            <span className="truncate text-[13px] font-medium">
+            <span className="truncate text-[14px] font-medium">
               {s.name}
               {area && <span className="font-normal text-muted"> · {area}</span>}
             </span>
@@ -86,15 +86,15 @@ const Row = memo(function Row({
         </div>
         <div className="mono shrink-0 text-right">
           <div
-            className={`text-[13px] font-semibold ${isHighPowerDc(s) ? 'text-sel' : ''} ${known ? '' : 'text-muted'}`}
+            className={`text-[15px] font-semibold ${isHighPowerDc(s) ? 'text-sel' : ''} ${known ? '' : 'text-muted'}`}
             title={known ? undefined : 'Power not listed'}
           >
             {formatKw(s.maxKw)}
-            <span className="ml-0.5 text-[10px] font-normal text-muted">kW</span>
+            <span className="ml-0.5 text-[11px] font-normal text-muted">kW</span>
           </div>
-          <div className="text-[11px] text-muted">
+          <div className="text-[12px] text-muted">
             {formatKm(s.distanceKm)}
-            <span className="ml-0.5 text-[10px]">km</span>
+            <span className="ml-0.5 text-[11px]">km</span>
           </div>
         </div>
       </button>
@@ -118,7 +118,7 @@ export default function StationList({
 }) {
   const dupes = useMemo(() => duplicateNames(stations), [stations]);
   if (stations.length === 0) {
-    return loading ? <StationListSkeleton /> : <p className="px-4 py-8 text-center text-[13px] text-muted">{empty}</p>;
+    return loading ? <StationListSkeleton /> : <p className="px-6 py-10 text-center text-[13px] text-muted">{empty}</p>;
   }
   return (
     <ul className="divide-y divide-hair">

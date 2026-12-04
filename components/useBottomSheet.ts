@@ -9,12 +9,13 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, typ
  */
 export type Snap = 'peek' | 'half' | 'full';
 const ORDER: Snap[] = ['peek', 'half', 'full'];
+const DEFAULT_SNAPS: Record<Snap, number> = { peek: 0.36, half: 0.62, full: 0.92 };
 
 const EASE = 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)';
 const MOBILE = '(max-width: 767px)';
 
 export function useBottomSheet({
-  snaps = { peek: 0.36, half: 0.62, full: 0.92 },
+  snaps = DEFAULT_SNAPS,
   initial = 'half',
   onDismiss,
 }: {

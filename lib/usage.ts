@@ -16,7 +16,7 @@ export const SOFT_CAP = Math.floor(FREE_CAP * SAFETY);
 const mem = new Map<string, number>();
 
 export const currentMonth = () => new Date().toISOString().slice(0, 7);
-export const googleKeyConfigured = () => Boolean(process.env.GOOGLE_MAPS_SERVER_KEY ?? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY);
+export const googleKeyConfigured = () => Boolean(process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY);
 
 export async function readCounts(): Promise<Record<GoogleSku, number>> {
   const month = currentMonth();

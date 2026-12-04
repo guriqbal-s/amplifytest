@@ -9,6 +9,7 @@ import { MapContainer, TileLayer, ZoomControl, useMap, useMapEvents } from 'reac
 import type { Station } from '@/lib/types';
 import type { MapAdapterProps } from './types';
 import { formatKw } from '@/lib/format';
+import { offsetCenter } from '@/lib/geo';
 import { pinHtml } from './pins';
 
 // Default: Stadia Maps (no key needed on localhost; for a public domain register it in a
@@ -38,7 +39,7 @@ function ViewportReporter({ onViewportChange }: Pick<MapAdapterProps, 'onViewpor
       center: { lat: c.lat, lng: c.lng },
     });
   };
-  useMapEvents({ moveend: report, zoomend: report });
+  useMapEvents({ moveend: report }); // also fires after every zoom
   useEffect(() => {
     map.whenReady(report);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,9 +53,9 @@ function FlyController({ flyTo }: Pick<MapAdapterProps, 'flyTo'>) {
     if (!flyTo) return;
     const zoom = flyTo.zoom ?? Math.max(map.getZoom(), 13);
     // Leaflet has no flyTo offset: move the centre so the target lands `offset` px from it.
-    const [dx, dy] = flyTo.offset ?? [0, 0];
-    const target = map.unproject(map.project([flyTo.lat, flyTo.lng], zoom).subtract([dx, dy]), zoom);
-    map.flyTo(target, zoom, { duration: 0.8 });
+    const target = offsetCenter(flyTo.lat, flyTo.lng, zoom, flyTo.offset);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) map.setView(target, zoom, { animate: false });
+    else map.flyTo(target, zoom, { duration: 0.8 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flyTo?.nonce]);
   return null;
@@ -90,7 +91,6 @@ function ClusterLayer({ stations, selectedId, onSelect }: Pick<MapAdapterProps, 
       spiderfyOnMaxZoom: true,
       disableClusteringAtZoom: 16,
       maxClusterRadius: 52,
-      chunkedLoading: true,
       iconCreateFunction: (cluster) =>
         L.divIcon({
           className: '',
@@ -108,23 +108,42 @@ function ClusterLayer({ stations, selectedId, onSelect }: Pick<MapAdapterProps, 
     };
   }, [map]);
 
-  // Rebuild markers when the station set changes.
+  // Apply only the difference when the station set changes: unchanged pins stay put.
   useEffect(() => {
     const group = groupRef.current;
     if (!group) return;
-    group.clearLayers();
-    markers.current.clear();
-    const layers = stations.map((s) => {
+    const known = markers.current;
+    const next = new Set(stations.map((s) => s.id));
+    const gone: L.Marker[] = [];
+    for (const [id, { marker }] of known) {
+      if (next.has(id)) continue;
+      gone.push(marker);
+      known.delete(id);
+    }
+    const added: L.Marker[] = [];
+    for (const s of stations) {
+      const selected = s.id === selectedRef.current;
+      const old = known.get(s.id);
+      if (old) {
+        if (old.station.lat === s.lat && old.station.lng === s.lng) {
+          if (pinHtml(old.station, selected) !== pinHtml(s, selected)) old.marker.setIcon(pinIcon(s, selected));
+          old.station = s;
+          continue;
+        }
+        gone.push(old.marker);
+      }
       const marker = L.marker([s.lat, s.lng], {
-        icon: pinIcon(s, s.id === selectedRef.current),
+        icon: pinIcon(s, selected),
         keyboard: false,
         title: s.maxKw > 0 ? `${s.name} · ${formatKw(s.maxKw)} kW` : s.name,
+        zIndexOffset: selected ? 1000 : 0,
       });
       marker.on('click', () => onSelectRef.current(s.id));
-      markers.current.set(s.id, { marker, station: s });
-      return marker;
-    });
-    group.addLayers(layers);
+      known.set(s.id, { marker, station: s });
+      added.push(marker);
+    }
+    if (gone.length) group.removeLayers(gone);
+    if (added.length) group.addLayers(added);
   }, [stations]);
 
   // Selection only swaps two icons — no rebuild, no cluster flicker.
@@ -156,7 +175,15 @@ export default function LeafletMap(props: MapAdapterProps) {
       className="h-full w-full"
       worldCopyJump
     >
-      <TileLayer key={theme} url={TILES[theme]} attribution={TILE_ATTR} subdomains="abcd" maxZoom={19} detectRetina />
+      {/* `{r}` already asks for @2x tiles; detectRetina on top of it would download 4× as many. */}
+      <TileLayer
+        key={theme}
+        url={TILES[theme]}
+        attribution={TILE_ATTR}
+        subdomains="abcd"
+        maxZoom={19}
+        detectRetina={!TILES[theme].includes('{r}')}
+      />
       <ZoomControl position="bottomright" />
       <ViewportReporter onViewportChange={onViewportChange} />
       <FlyController flyTo={flyTo} />

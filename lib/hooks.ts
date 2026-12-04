@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export type Theme = 'dark' | 'light';
 
@@ -121,4 +121,17 @@ export function useBookmarks(userId: string | null, authReady = true) {
   );
 
   return { items, toggle, has: (id: string) => items.some((x) => x.id === id) };
+}
+
+/** Live media query. The server (and first hydration pass) assumes `true`. */
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const mq = window.matchMedia(query);
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    },
+    [query],
+  );
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => true);
 }

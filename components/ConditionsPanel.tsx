@@ -48,11 +48,11 @@ export default function ConditionsPanel({ lat, lng, from }: { lat: number; lng: 
 
   return (
     <section aria-label="Conditions" className="space-y-2">
-      <h3 className="label">Conditions now</h3>
+      <h3 className="label">Weather and elevation</h3>
       {!c ? (
         <div className="h-[52px] animate-pulse rounded-2xl border" />
       ) : (
-        <div className="mono grid grid-cols-3 gap-2 text-[11px] text-muted">
+        <div className="grid grid-cols-3 gap-2 text-[12px] leading-snug text-muted">
           <div className="rounded-2xl border px-3 py-2">
             <span className="flex items-center gap-1.5 text-fg">
               {w ? <WeatherIcon code={w.code} isDay={w.isDay} /> : null}
@@ -80,7 +80,7 @@ export default function ConditionsPanel({ lat, lng, from }: { lat: number; lng: 
           </div>
         </div>
       )}
-      {c && <p className="text-[9px] text-muted">{c.attribution} · Elevation: Open-Elevation / Open-Meteo</p>}
+      {c && <p className="text-[11px] text-muted">{c.attribution} · Elevation: Open-Elevation / Open-Meteo</p>}
     </section>
   );
 }

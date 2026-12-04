@@ -34,6 +34,8 @@ app/api/conditions    Weather now (Open-Meteo, 15 min cache) + elevation & climb
 app/api/bookmarks     Signed-in users' synced bookmarks
 app/api/usage         Monthly Google SKU counters (GET) + map-load reservation (POST)
 components/map/       MapEngine → LeafletMap (default) | VectorMap ("Smooth map": MapLibre, opt-in, hardware WebGL only) | GoogleMapAdapter; same MapAdapterProps contract
+lib/useStations.ts    Loads stations for the current view (debounce, cancel, cache)
+lib/urlState.ts       Shareable URL: open station + map position
 lib/areaCache.ts      Padded, grid-snapped station areas + recent-area LRU (small pans need no request)
 app/manifest.ts, public/sw.js   Installable PWA: manifest, icons, offline shell (API data never cached)
 lib/store.ts          The ONLY file that talks to the database

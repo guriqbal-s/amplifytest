@@ -55,14 +55,14 @@ export default function AmenitiesPanel({ lat, lng }: { lat: number; lng: number 
     <section aria-label="Nearby amenities" className="space-y-2">
       <div className="flex items-baseline justify-between">
         <h3 className="label">Nearby while you charge</h3>
-        <div role="group" aria-label="Search radius" className="mono flex gap-2 text-[10px]">
+        <div role="group" aria-label="Search radius" className="-my-2 flex text-[12px]">
           {[400, 800].map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => setRadius(r)}
               aria-pressed={radius === r}
-              className={radius === r ? 'text-fg underline underline-offset-4' : 'text-muted hover:text-fg'}
+              className={`p-2 last:-mr-2 ${radius === r ? 'text-fg underline underline-offset-4' : 'text-muted hover:text-fg'}`}
             >
               {r} m
             </button>
@@ -106,16 +106,16 @@ export default function AmenitiesPanel({ lat, lng }: { lat: number; lng: number 
                     href={`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-3 py-2 hover:opacity-70"
+                    className="flex items-center gap-3 py-2.5 hover:opacity-70"
                   >
                     <Icon size={14} className="shrink-0 text-muted" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px]">{a.name}</span>
-                      {a.hours && <span className="mono block truncate text-[10px] text-muted">{a.hours}</span>}
+                      {a.hours && <span className="block truncate text-[12px] text-muted">{a.hours}</span>}
                     </span>
-                    <span className="mono shrink-0 text-right text-[11px] text-muted">
+                    <span className="shrink-0 text-right text-[12px] tabular-nums text-muted">
                       {fmtDist(a.distanceM)}
-                      <span className="block text-[10px]">{a.walkMin} min walk</span>
+                      <span className="block">{a.walkMin} min walk</span>
                     </span>
                   </a>
                 </li>
@@ -123,11 +123,11 @@ export default function AmenitiesPanel({ lat, lng }: { lat: number; lng: number 
             })}
           </ul>
           {visible.length > 5 && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mono text-[11px] text-muted hover:text-fg">
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="btn-ghost w-full">
               {showAll ? 'Show less' : `Show ${visible.length - 5} more`}
             </button>
           )}
-          <p className="mono text-[9px] text-muted">Places © OpenStreetMap contributors · coverage varies</p>
+          <p className="text-[11px] text-muted">Places © OpenStreetMap contributors · coverage varies</p>
         </>
       )}
     </section>
@@ -140,7 +140,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`mono inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[10px] transition-colors ${
+      className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12px] transition-colors ${
         on ? 'border-fg bg-fg text-bg [&_b]:!text-bg/60' : 'text-muted hover:text-fg'
       }`}
     >

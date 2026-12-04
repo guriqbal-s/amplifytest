@@ -67,7 +67,7 @@ async function openMeteoGeocode(q: string): Promise<GeoResult[]> {
 }
 
 function googleKey() {
-  return process.env.GOOGLE_MAPS_SERVER_KEY ?? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  return process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 }
 
 async function googleAutocomplete(q: string, session: string, lat: number, lon: number): Promise<GeoResult[]> {

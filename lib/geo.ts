@@ -41,3 +41,28 @@ export function formatKm(km: number | null | undefined): string {
   if (km == null) return '—';
   return km < 10 ? km.toFixed(1) : Math.round(km).toString();
 }
+
+/* Web Mercator at Leaflet/Google zoom levels (256 px tiles). */
+function project(lat: number, lng: number, zoom: number): [number, number] {
+  const scale = 256 * 2 ** zoom;
+  const sin = Math.sin((lat * Math.PI) / 180);
+  return [((lng + 180) / 360) * scale, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale];
+}
+function unproject(x: number, y: number, zoom: number): { lat: number; lng: number } {
+  const scale = 256 * 2 ** zoom;
+  return { lat: (Math.atan(Math.sinh(Math.PI - (2 * Math.PI * y) / scale)) * 180) / Math.PI, lng: (x / scale) * 360 - 180 };
+}
+
+/** The map centre that puts a point `[dx, dy]` pixels away from the middle of the screen. */
+export function offsetCenter(lat: number, lng: number, zoom: number, [dx, dy]: [number, number] = [0, 0]) {
+  const [x, y] = project(lat, lng, zoom);
+  return unproject(x - dx, y - dy, zoom);
+}
+
+/** Estimated bounds of a `w` × `h` px map, so stations can start loading before the map itself has. */
+export function boundsAround(lat: number, lng: number, zoom: number, w: number, h: number): Bounds {
+  const [x, y] = project(lat, lng, zoom);
+  const nw = unproject(x - w / 2, y - h / 2, zoom);
+  const se = unproject(x + w / 2, y + h / 2, zoom);
+  return { west: nw.lng, north: nw.lat, east: se.lng, south: se.lat };
+}

@@ -15,7 +15,11 @@
   --muted: #71717a;
   --hair: rgba(9, 9, 11, 0.1);
   --glass: rgba(255, 255, 255, 0.72);
-  --glass-strong: rgba(255, 255, 255, 0.9);
+  --glass-strong: rgba(255, 255, 255, 0.94);
+  /* Opaque: for pins, chips and buttons, where blurring the map behind each one costs frames. */
+  --surface: #ffffff;
+  --surface-2: #f1f1f2;
+  --lift: 0 1px 2px rgba(9, 9, 11, 0.06), 0 6px 20px rgba(9, 9, 11, 0.08);
 }
 .dark {
   --accent-rgb: 200 169 126; /* brass */
@@ -30,7 +34,10 @@
   --muted: #a1a1aa;
   --hair: rgba(255, 255, 255, 0.08);
   --glass: rgba(9, 9, 11, 0.62);
-  --glass-strong: rgba(9, 9, 11, 0.86);
+  --glass-strong: rgba(14, 14, 17, 0.93);
+  --surface: #121215;
+  --surface-2: #1f1f24;
+  --lift: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
 html,
@@ -43,24 +50,52 @@ body {
   overscroll-behavior: none;
 }
 
-@layer components {
-  .glass {
-    @apply border bg-glass backdrop-blur-xl;
-    -webkit-backdrop-filter: blur(24px);
+:focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb));
+  outline-offset: 2px;
+}
+/* iOS zooms the page when a focused field is smaller than 16px. */
+@media (pointer: coarse) {
+  input {
+    font-size: 16px !important;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
   .glass-strong {
     @apply border bg-glass-strong backdrop-blur-xl;
     -webkit-backdrop-filter: blur(24px);
+    box-shadow: var(--lift);
   }
   .mono {
     font-family: var(--font-mono), ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
   .label {
-    @apply mono text-[10px] uppercase tracking-[0.14em] text-muted;
+    @apply text-[13px] font-medium text-muted;
   }
   .btn-ghost {
     @apply inline-flex h-9 items-center justify-center gap-2 rounded-full border px-3 text-[13px] text-fg transition-colors hover:bg-fg/5 active:bg-fg/10 disabled:opacity-40;
+  }
+  .btn-icon {
+    @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-fg transition-colors hover:bg-fg/5 active:bg-fg/10;
+  }
+  .map-btn {
+    @apply flex h-11 w-11 items-center justify-center rounded-full border bg-[var(--surface)] text-fg transition-colors hover:bg-[var(--surface-2)];
+    box-shadow: var(--lift);
+  }
+  /* Off-screen list rows skip layout and paint. */
+  .row-lazy {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 70px;
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -103,8 +138,10 @@ body {
 .leaflet-bar a:last-child {
   border-bottom: 0 !important;
 }
-@media (max-width: 767px) {
-  .leaflet-control-zoom {
+/* Phones, either way up: pinch to zoom */
+@media (max-width: 767px), (max-height: 500px) {
+  .leaflet-control-zoom,
+  .aa-vector .maplibregl-ctrl-group {
     display: none;
   }
 }
@@ -117,9 +154,10 @@ body {
   gap: 6px;
   height: 26px;
   width: 100%;
+  position: relative;
   border-radius: 999px;
-  background: var(--glass-strong);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
   border: 1px solid var(--hair);
   color: var(--fg);
   font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
@@ -127,6 +165,14 @@ body {
   white-space: nowrap;
   transition: transform 0.15s ease, border-color 0.15s ease;
   cursor: pointer;
+}
+/* Bigger tap target than the pill itself. */
+@media (pointer: coarse) {
+  .aa-pin::after {
+    content: '';
+    position: absolute;
+    inset: -9px -2px;
+  }
 }
 .aa-pin i {
   font-style: normal;
@@ -178,8 +224,8 @@ body {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--glass-strong);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
   border: 1px solid var(--hair);
   color: var(--fg);
   font: 600 12px/1 var(--font-mono), ui-monospace, monospace;
@@ -222,10 +268,4 @@ body {
 }
 .dark .aa-vector .maplibregl-ctrl-attrib-button {
   filter: invert(1);
-}
-@media (max-width: 767px) {
-  /* keep zoom buttons clear of the mobile list handle */
-  .aa-vector .maplibregl-ctrl-bottom-right {
-    bottom: calc(4.5rem + env(safe-area-inset-bottom));
-  }
 }
