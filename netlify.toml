@@ -14,3 +14,9 @@
   for = "/_next/static/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+[[redirects]]
+from = "https://ampatlas.netlify.app/*"
+to = "https://ampatlas.live/:splat"
+status = 301
+force = true
