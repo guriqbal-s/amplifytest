@@ -3,13 +3,12 @@
 // Flow: typecheck → build the Docker image → boot it and wait for /api/health →
 // (main only) deploy on this same EC2 host via scripts/deploy.sh.
 //
-// Jenkins runs on the EC2 instance that serves the app. It needs:
+// Jenkins runs on the Ubuntu EC2 instance that serves the app. It needs:
 //   Plugins:   Pipeline, Git, Docker Pipeline, Timestamper
-//   Docker:    sudo usermod -aG docker jenkins && sudo systemctl restart jenkins
 //   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
-//   Sudoers:   let jenkins run ONLY the deploy script as the checkout's owner.
-//              sudo visudo -f /etc/sudoers.d/jenkins-deploy   and add the line:
-//                jenkins ALL=(ubuntu) NOPASSWD: /home/ubuntu/ampatlas/scripts/deploy.sh
+//   Server:    once, as root:  sudo bash /home/ubuntu/ampatlas/scripts/jenkins-setup.sh
+//              (docker group for jenkins + ubuntu, and a sudoers rule letting jenkins run
+//              ONLY scripts/deploy.sh, ONLY as ubuntu; no other sudo access)
 //
 // The image built here is only for the smoke test. Deploy rebuilds in the app checkout
 // with its own .env, because NEXT_PUBLIC_* values are baked in at build time.
@@ -24,9 +23,9 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
+    // User and path are fixed below, not parameters: Jenkins keeps a job's old parameter
+    // values between builds, which is how a stale "ec2-user" kept coming back.
     parameters {
-        string(name: 'DEPLOY_USER', defaultValue: 'ubuntu', description: 'Owner of the app checkout (ubuntu on Ubuntu)')
-        string(name: 'DEPLOY_PATH', defaultValue: '/home/ubuntu/ampatlas', description: 'Absolute path of the app checkout (holds .env and docker-compose.yml)')
         booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after a green build on main')
     }
 
@@ -37,6 +36,10 @@ pipeline {
         DOCKER_BUILDKIT       = '1'                       // Dockerfile uses RUN --mount caches
         NEXT_TELEMETRY_DISABLED = '1'
         npm_config_cache      = "${env.WORKSPACE}/.npm"   // writable cache inside the node container
+        // Deploy target. Must match the sudoers rule written by scripts/jenkins-setup.sh.
+        // (Not named DEPLOY_USER/DEPLOY_PATH, so old saved job parameters can't shadow them.)
+        APP_USER              = 'ubuntu'
+        APP_DIR               = '/home/ubuntu/ampatlas'
     }
 
     stages {
@@ -93,16 +96,25 @@ pipeline {
                     return b == 'main' && params.DEPLOY != false
                 }
             }
-            environment {
-                // Explicit, so the first build (before Jenkins has stored the parameters) has them too.
-                DEPLOY_USER = "${params.DEPLOY_USER ?: 'ubuntu'}"
-                DEPLOY_PATH = "${params.DEPLOY_PATH ?: '/home/ubuntu/ampatlas'}"
-            }
             steps {
-                // Runs the script from the app checkout as its owner: fast-forwards it to the
-                // commit tested above, rebuilds, and waits until the web container is healthy.
-                // -n: fail at once (instead of hanging) if the sudoers rule is missing.
-                sh 'sudo -n -u "$DEPLOY_USER" "$DEPLOY_PATH/scripts/deploy.sh" "$GIT_COMMIT"'
+                // Preflight gives a clear message instead of a bare sudo error. Then the script
+                // runs from the app checkout as its owner: fast-forwards to the commit tested
+                // above, rebuilds, and waits until the web container is healthy. Any non-zero
+                // exit fails this stage and the build. -n: never hang on a password prompt.
+                sh '''
+                    set -eu
+                    echo "Deploy ${GIT_COMMIT} as ${APP_USER} in ${APP_DIR} (Jenkins runs as $(id -un))"
+                    if ! id -u "$APP_USER" >/dev/null 2>&1; then
+                        echo "ERROR: user '$APP_USER' does not exist on this host. Fix APP_USER in the Jenkinsfile."
+                        exit 1
+                    fi
+                    if ! sudo -n -u "$APP_USER" -l "$APP_DIR/scripts/deploy.sh" >/dev/null 2>&1; then
+                        echo "ERROR: $(id -un) is not allowed to run $APP_DIR/scripts/deploy.sh as $APP_USER."
+                        echo "Run once on the server:  sudo bash $APP_DIR/scripts/jenkins-setup.sh"
+                        exit 1
+                    fi
+                    sudo -n -H -u "$APP_USER" "$APP_DIR/scripts/deploy.sh" "$GIT_COMMIT"
+                '''
             }
         }
     }

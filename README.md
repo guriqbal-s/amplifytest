@@ -105,6 +105,11 @@ docker compose logs -f            # watch it start; `docker compose ps` shows he
 
 Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain in Supabase Auth URL configuration and your tile provider. Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
 
+**Jenkins** (on the same Ubuntu EC2 host, app checked out at `/home/ubuntu/ampatlas`). The `Jenkinsfile` runs typecheck → Docker build → smoke test (`/api/health`) → deploy on `main`. Deploy calls `scripts/deploy.sh` as `ubuntu`, which fast-forwards to the tested commit and runs `docker compose up -d --build --wait` (`.env` and volumes are never touched). One-time server setup (docker group, plus a sudoers rule that lets `jenkins` run only that script, only as `ubuntu`):
+```bash
+cd ~/ampatlas && git pull && sudo bash scripts/jenkins-setup.sh
+```
+
 ## Licensing & fair-use notes (read before launching publicly)
 
 - **Open Charge Map**: CC BY 4.0 — the attribution line in the UI must stay.
