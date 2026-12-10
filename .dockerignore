@@ -19,6 +19,8 @@ netlify.toml
 Dockerfile
 docker-compose.yml
 .dockerignore
+Jenkinsfile
+.npm
 README.md
 .DS_Store
 .vscode
