@@ -1,16 +1,19 @@
 // AmpAtlas CI/CD — declarative pipeline.
 //
 // Flow: typecheck → build the Docker image → boot it and wait for /api/health →
-// (main only) SSH to the EC2 host and run `docker compose up -d --build` there.
+// (main only) deploy on this same EC2 host via scripts/deploy.sh.
 //
-// Jenkins needs:
-//   Plugins:     Pipeline, Git, Docker Pipeline, SSH Agent, Timestamps
-//   Agent:       Linux with Docker (BuildKit) and the `ssh` client
-//   Credential:  "ampatlas-ec2-ssh" (SSH Username with private key) for the deploy host
-//   Job type:    Multibranch Pipeline (so `branch 'main'` works)
+// Jenkins runs on the EC2 instance that serves the app. It needs:
+//   Plugins:   Pipeline, Git, Docker Pipeline, Timestamper
+//   Docker:    sudo usermod -aG docker jenkins && sudo systemctl restart jenkins
+//   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
+//   Sudoers:   let jenkins run ONLY the deploy script as the checkout's owner.
+//              sudo visudo -f /etc/sudoers.d/jenkins-deploy   and add the line:
+//                jenkins ALL=(ec2-user) NOPASSWD: /home/ec2-user/ampatlas/scripts/deploy.sh
+//              (Ubuntu: replace ec2-user with ubuntu, and DEPLOY_USER/DEPLOY_PATH below.)
 //
-// The image built here is only for the smoke test. The EC2 host rebuilds from the
-// same commit with its own .env, because NEXT_PUBLIC_* values are baked in at build time.
+// The image built here is only for the smoke test. Deploy rebuilds in the app checkout
+// with its own .env, because NEXT_PUBLIC_* values are baked in at build time.
 
 pipeline {
     agent any
@@ -23,9 +26,8 @@ pipeline {
     }
 
     parameters {
-        string(name: 'DEPLOY_HOST', defaultValue: '', description: 'EC2 host or IP (e.g. ampatlas.live). Empty = skip deploy.')
-        string(name: 'DEPLOY_USER', defaultValue: 'ec2-user', description: 'SSH user (ec2-user on Amazon Linux, ubuntu on Ubuntu)')
-        string(name: 'DEPLOY_PATH', defaultValue: '~/ampatlas', description: 'Repo checkout on the host (holds .env and docker-compose.yml)')
+        string(name: 'DEPLOY_USER', defaultValue: 'ec2-user', description: 'Owner of the app checkout (ec2-user on Amazon Linux, ubuntu on Ubuntu)')
+        string(name: 'DEPLOY_PATH', defaultValue: '/home/ec2-user/ampatlas', description: 'Absolute path of the app checkout (holds .env and docker-compose.yml)')
         booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after a green build on main')
     }
 
@@ -84,27 +86,24 @@ pipeline {
 
         stage('Deploy to EC2') {
             when {
-                allOf {
-                    branch 'main'
-                    expression { params.DEPLOY && params.DEPLOY_HOST?.trim() }
+                // Works in both job types: Multibranch sets BRANCH_NAME ("main"); a plain
+                // Pipeline-from-SCM job only sets GIT_BRANCH ("origin/main").
+                // DEPLOY is null on the very first build of a job, so treat null as "yes".
+                expression {
+                    def b = (env.BRANCH_NAME ?: env.GIT_BRANCH ?: '').replaceFirst(/^origin\//, '')
+                    return b == 'main' && params.DEPLOY != false
                 }
             }
+            environment {
+                // Explicit, so the first build (before Jenkins has stored the parameters) has them too.
+                DEPLOY_USER = "${params.DEPLOY_USER ?: 'ec2-user'}"
+                DEPLOY_PATH = "${params.DEPLOY_PATH ?: '/home/ec2-user/ampatlas'}"
+            }
             steps {
-                sshagent(credentials: ['ampatlas-ec2-ssh']) {
-                    // Fast-forwards the host to exactly the commit tested above, then
-                    // rebuilds and waits until the web container reports healthy.
-                    sh '''
-                        ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
-                            "DEPLOY_PATH=$DEPLOY_PATH COMMIT=$GIT_COMMIT bash -s" <<'REMOTE'
-set -euo pipefail
-cd "$DEPLOY_PATH"   # ~ was expanded by the remote shell on assignment
-git fetch --quiet origin main
-git merge --ff-only "$COMMIT"
-docker compose up -d --build --wait --wait-timeout 300
-docker image prune -f
-REMOTE
-                    '''
-                }
+                // Runs the script from the app checkout as its owner: fast-forwards it to the
+                // commit tested above, rebuilds, and waits until the web container is healthy.
+                // -n: fail at once (instead of hanging) if the sudoers rule is missing.
+                sh 'sudo -n -u "$DEPLOY_USER" "$DEPLOY_PATH/scripts/deploy.sh" "$GIT_COMMIT"'
             }
         }
     }
