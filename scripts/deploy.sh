@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys a tested commit on this host. Run as the user that owns the checkout (and its .env):
-#   sudo -u ec2-user /home/ec2-user/ampatlas/scripts/deploy.sh <full-commit-sha>
+#   sudo -u ubuntu /home/ubuntu/ampatlas/scripts/deploy.sh <full-commit-sha>
 # Jenkins calls it this way; see the sudoers rule in the Jenkinsfile header.
 #
 # The body is one { } block so bash reads it whole before running: `git merge` below

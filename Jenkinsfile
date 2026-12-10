@@ -9,8 +9,7 @@
 //   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
 //   Sudoers:   let jenkins run ONLY the deploy script as the checkout's owner.
 //              sudo visudo -f /etc/sudoers.d/jenkins-deploy   and add the line:
-//                jenkins ALL=(ec2-user) NOPASSWD: /home/ec2-user/ampatlas/scripts/deploy.sh
-//              (Ubuntu: replace ec2-user with ubuntu, and DEPLOY_USER/DEPLOY_PATH below.)
+//                jenkins ALL=(ubuntu) NOPASSWD: /home/ubuntu/ampatlas/scripts/deploy.sh
 //
 // The image built here is only for the smoke test. Deploy rebuilds in the app checkout
 // with its own .env, because NEXT_PUBLIC_* values are baked in at build time.
@@ -26,8 +25,8 @@ pipeline {
     }
 
     parameters {
-        string(name: 'DEPLOY_USER', defaultValue: 'ec2-user', description: 'Owner of the app checkout (ec2-user on Amazon Linux, ubuntu on Ubuntu)')
-        string(name: 'DEPLOY_PATH', defaultValue: '/home/ec2-user/ampatlas', description: 'Absolute path of the app checkout (holds .env and docker-compose.yml)')
+        string(name: 'DEPLOY_USER', defaultValue: 'ubuntu', description: 'Owner of the app checkout (ubuntu on Ubuntu)')
+        string(name: 'DEPLOY_PATH', defaultValue: '/home/ubuntu/ampatlas', description: 'Absolute path of the app checkout (holds .env and docker-compose.yml)')
         booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after a green build on main')
     }
 
@@ -96,8 +95,8 @@ pipeline {
             }
             environment {
                 // Explicit, so the first build (before Jenkins has stored the parameters) has them too.
-                DEPLOY_USER = "${params.DEPLOY_USER ?: 'ec2-user'}"
-                DEPLOY_PATH = "${params.DEPLOY_PATH ?: '/home/ec2-user/ampatlas'}"
+                DEPLOY_USER = "${params.DEPLOY_USER ?: 'ubuntu'}"
+                DEPLOY_PATH = "${params.DEPLOY_PATH ?: '/home/ubuntu/ampatlas'}"
             }
             steps {
                 // Runs the script from the app checkout as its owner: fast-forwards it to the
