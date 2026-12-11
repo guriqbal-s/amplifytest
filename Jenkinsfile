@@ -6,7 +6,7 @@
 // Jenkins runs on the Ubuntu EC2 instance that serves the app. It needs:
 //   Plugins:   Pipeline, Git, Docker Pipeline, Timestamper
 //   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
-//   Server:    once, as root:  sudo bash /home/ubuntu/ampatlas/scripts/jenkins-setup.sh
+//   Server:    once, as root:  sudo bash /home/ubuntu/AmpAtlas/scripts/jenkins-setup.sh
 //              (docker group for jenkins + ubuntu, and a sudoers rule letting jenkins run
 //              ONLY scripts/deploy.sh, ONLY as ubuntu; no other sudo access)
 //
@@ -31,15 +31,15 @@ pipeline {
 
     environment {
         NODE_IMAGE            = 'node:24-bookworm-slim'   // matches the Dockerfile's Node 24
-        IMAGE                 = "ampatlas:ci-${env.BUILD_NUMBER}"
-        SMOKE_CONTAINER       = "ampatlas-smoke-${env.BUILD_NUMBER}"
+        IMAGE                 = "AmpAtlas:ci-${env.BUILD_NUMBER}"
+        SMOKE_CONTAINER       = "AmpAtlas-smoke-${env.BUILD_NUMBER}"
         DOCKER_BUILDKIT       = '1'                       // Dockerfile uses RUN --mount caches
         NEXT_TELEMETRY_DISABLED = '1'
         npm_config_cache      = "${env.WORKSPACE}/.npm"   // writable cache inside the node container
         // Deploy target. Must match the sudoers rule written by scripts/jenkins-setup.sh.
         // (Not named DEPLOY_USER/DEPLOY_PATH, so old saved job parameters can't shadow them.)
         APP_USER              = 'ubuntu'
-        APP_DIR               = '/home/ubuntu/ampatlas'
+        APP_DIR               = '/home/ubuntu/AmpAtlas'
     }
 
     stages {
