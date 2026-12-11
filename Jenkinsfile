@@ -31,8 +31,8 @@ pipeline {
 
     environment {
         NODE_IMAGE            = 'node:24-bookworm-slim'   // matches the Dockerfile's Node 24
-        IMAGE                 = "AmpAtlas:ci-${env.BUILD_NUMBER}"
-        SMOKE_CONTAINER       = "AmpAtlas-smoke-${env.BUILD_NUMBER}"
+        IMAGE                 = "ampatlas:ci-${env.BUILD_NUMBER}"
+        SMOKE_CONTAINER       = "ampatlas-smoke-${env.BUILD_NUMBER}"
         DOCKER_BUILDKIT       = '1'                       // Dockerfile uses RUN --mount caches
         NEXT_TELEMETRY_DISABLED = '1'
         npm_config_cache      = "${env.WORKSPACE}/.npm"   // writable cache inside the node container
