@@ -6,7 +6,7 @@
 // Jenkins runs on the Ubuntu EC2 instance that serves the app. It needs:
 //   Plugins:   Pipeline, Git, Docker Pipeline, Timestamper
 //   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
-//   Server:    once, as root:  sudo bash /home/ubuntu/ampatlas/scripts/jenkins-setup.sh
+//   Server:    once, as root:  sudo bash /home/ubuntu/AmpAtlas/scripts/jenkins-setup.sh
 //              (docker group for jenkins + ubuntu, and a sudoers rule letting jenkins run
 //              ONLY scripts/deploy.sh, ONLY as ubuntu; no other sudo access)
 //
@@ -39,7 +39,7 @@ pipeline {
         // Deploy target. Must match the sudoers rule written by scripts/jenkins-setup.sh.
         // (Not named DEPLOY_USER/DEPLOY_PATH, so old saved job parameters can't shadow them.)
         APP_USER              = 'ubuntu'
-        APP_DIR               = '/home/ubuntu/ampatlas'
+        APP_DIR               = '/home/ubuntu/AmpAtlas'
     }
 
     stages {
