@@ -1,0 +1,54 @@
+# Alert rules. They show as firing in Prometheus (Alerts tab) and in Grafana.
+# No Alertmanager here: to get emails/Slack, add one or use Grafana alerting contact points.
+groups:
+  - name: ampatlas
+    rules:
+      - alert: SiteDown
+        expr: probe_success{job="blackbox"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Health check failing: {{ $labels.instance }}"
+          description: "/api/health has not answered 200 {\"ok\":true} for 2 minutes."
+
+      - alert: TLSCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) / 86400 < 14
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in {{ $value | humanize }} days"
+          description: "Caddy renews automatically; if this fires, check `docker compose logs caddy`."
+
+      - alert: High5xxRate
+        expr: |
+          sum(rate(caddy_http_request_duration_seconds_count{code=~"5.."}[5m]))
+            / sum(rate(caddy_http_request_duration_seconds_count[5m])) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of requests return 5xx"
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Less than 10% memory available on the server"
+          description: "App, Jenkins builds and monitoring share this host; builds may get OOM-killed."
+
+      - alert: DiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} < 0.15
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Root disk has less than 15% free"
+          description: "Docker build cache and images grow with every build: docker system df, then docker builder prune."
+
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }})"

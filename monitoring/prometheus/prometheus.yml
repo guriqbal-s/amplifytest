@@ -1,0 +1,54 @@
+# Prometheus scrape config for AmpAtlas. After editing (git pull on the server):
+#   curl -X POST http://localhost:9090/-/reload
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Host metrics.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # Container metrics.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # Site traffic: request rate, status codes, latency. Served by the `:2020 { metrics }`
+  # block in the Caddyfile, reachable only on the app's Docker network.
+  - job_name: caddy
+    static_configs:
+      - targets: ["caddy:2020"]
+
+  # Health checks through blackbox: the public URL (DNS, TLS, Caddy, app) and the app
+  # directly (tells "Caddy/DNS problem" apart from "app problem").
+  - job_name: blackbox
+    metrics_path: /probe
+    params:
+      module: [http_health]
+    static_configs:
+      - targets:
+          - https://ampatlas.live/api/health
+          - http://web:3000/api/health
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # Jenkins on the host. Needs the "Prometheus metrics" plugin (Manage Jenkins → Plugins);
+  # without it this target shows as down. Delete this job if you don't want it.
+  - job_name: jenkins
+    metrics_path: /prometheus/
+    static_configs:
+      - targets: ["host.docker.internal:8080"]

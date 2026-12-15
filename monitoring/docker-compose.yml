@@ -1,0 +1,116 @@
+# AmpAtlas monitoring: Prometheus + Grafana (+ exporters), separate from the app stack so
+# Jenkins deploys never restart it. Start the app first (this joins its network), then:
+#
+#   cd monitoring && cp .env.example .env   # set GRAFANA_ADMIN_PASSWORD
+#   docker compose up -d
+#
+# Grafana and Prometheus listen on 127.0.0.1 only. From your laptop:
+#   ssh -L 3001:localhost:3001 -L 9090:localhost:9090 ubuntu@<elastic-ip>
+#   then open http://localhost:3001 (Grafana) and http://localhost:9090 (Prometheus)
+#
+# Memory limits keep the whole stack around 1.2 GB worst case, next to the app and Jenkins.
+# Bump image versions here; check release notes before major upgrades.
+name: ampatlas-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --web.enable-lifecycle # lets you reload config: curl -X POST localhost:9090/-/reload
+    volumes:
+      - ./prometheus:/etc/prometheus:ro # whole folder, so `git pull` edits are seen on reload
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Jenkins runs on the host, not in Docker
+    networks: [monitoring, app]
+    deploy: { resources: { limits: { memory: 512M } } }
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_HTTP_PORT: "3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000" # 3000 on the host is the app
+    networks: [monitoring]
+    deploy: { resources: { limits: { memory: 256M } } }
+    restart: unless-stopped
+    logging: *logging
+
+  # Host CPU / memory / disk. Bridge network (not host): nothing extra exposed.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    networks: [monitoring]
+    deploy: { resources: { limits: { memory: 64M } } }
+    restart: unless-stopped
+    logging: *logging
+
+  # Per-container CPU / memory (web, caddy, jenkins builds, this stack).
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    privileged: true
+    devices: ["/dev/kmsg"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks: [monitoring]
+    deploy: { resources: { limits: { memory: 256M } } }
+    restart: unless-stopped
+    logging: *logging
+
+  # Probes /api/health from the outside (real DNS + TLS, cert expiry) and inside (web:3000).
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command: [--config.file=/etc/blackbox/blackbox.yml]
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    networks: [monitoring, app]
+    deploy: { resources: { limits: { memory: 64M } } }
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  monitoring: {}
+  # The app stack's default network (project "ampatlas" → "ampatlas_default"), so Prometheus
+  # can reach caddy:2020 and blackbox can reach web:3000. Override with APP_NETWORK if needed.
+  app:
+    external: true
+    name: ${APP_NETWORK:-ampatlas_default}
+
+volumes:
+  prometheus_data:
+  grafana_data:

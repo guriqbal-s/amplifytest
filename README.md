@@ -110,6 +110,14 @@ Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain 
 cd ~/ampatlas && git pull && sudo bash scripts/jenkins-setup.sh
 ```
 
+**Monitoring** (`monitoring/`, a separate compose project; Jenkins deploys don't touch it). Prometheus scrapes Caddy (requests, status codes, latency), a blackbox probe of `/api/health` (public URL incl. TLS expiry, and `web:3000` directly), node-exporter (host CPU/memory/disk), cAdvisor (per-container) and optionally Jenkins (Prometheus metrics plugin). Grafana comes provisioned with the "AmpAtlas overview" dashboard; alert rules live in `monitoring/prometheus/alerts.yml`. Both listen on `127.0.0.1` only.
+```bash
+cd ~/ampatlas/monitoring && cp .env.example .env    # set GRAFANA_ADMIN_PASSWORD
+docker compose up -d
+# from your laptop: ssh -L 3001:localhost:3001 -L 9090:localhost:9090 ubuntu@<elastic-ip>
+# Grafana http://localhost:3001 · Prometheus http://localhost:9090 (Status → Targets)
+```
+
 ## Licensing & fair-use notes (read before launching publicly)
 
 - **Open Charge Map**: CC BY 4.0 — the attribution line in the UI must stay.

@@ -5,3 +5,4 @@ docker-compose.yml text eol=lf
 .dockerignore      text eol=lf
 Caddyfile          text eol=lf
 Jenkinsfile        text eol=lf
+monitoring/**      text eol=lf

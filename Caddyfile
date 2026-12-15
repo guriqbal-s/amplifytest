@@ -3,6 +3,11 @@
 # and ports 80 + 443 open in the EC2 security group.
 # Domain comes from SITE_DOMAIN in .env (default ampatlas.live).
 
+{
+	# Request count / latency / status metrics for Prometheus (monitoring/).
+	metrics
+}
+
 {$SITE_DOMAIN:ampatlas.live} {
 	encode zstd gzip
 
@@ -14,6 +19,12 @@
 	# Caddy sets X-Forwarded-For / -Proto / -Host, which the app uses for
 	# rate limiting and for links in auth emails.
 	reverse_proxy web:3000
+}
+
+# Prometheus scrape endpoint. Plain HTTP on the Docker network only: port 2020 is not
+# published in docker-compose.yml, so it is unreachable from the internet.
+:2020 {
+	metrics
 }
 
 # www → apex

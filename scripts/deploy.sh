@@ -40,7 +40,8 @@ docker info >/dev/null 2>&1 \
 log "$(docker --version); $(docker compose version)"
 
 # ── Code ──────────────────────────────────────────────────────────────────
-log "before: $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
+before="$(git rev-parse HEAD)"
+log "before: ${before:0:7} ($(git rev-parse --abbrev-ref HEAD))"
 dirty="$(git status --porcelain --untracked-files=no)"
 [ -z "$dirty" ] || log "warning: tracked files changed on the server (merge may refuse):"$'\n'"$dirty"
 
@@ -62,6 +63,19 @@ if ! docker compose up -d --build --wait --wait-timeout 300; then
   echo "--- last 80 lines of web logs"
   docker compose logs --no-color --tail 80 web || true
   fail "containers did not become healthy"
+fi
+
+# The Caddyfile is a single-file bind mount: git replaces the file, but a running
+# container keeps reading the old one. Recreate caddy only when it changed, after
+# validating the new file in a throwaway container (no ports published).
+if ! git diff --quiet "$before" HEAD -- Caddyfile; then
+  log "Caddyfile changed: validating"
+  docker compose run --rm --no-deps -T caddy \
+      caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
+    || fail "new Caddyfile is invalid; caddy left running with the old one"
+  log "recreating caddy (a second or two of downtime; certificates are kept in caddy_data)"
+  docker compose up -d --no-deps --force-recreate --wait --wait-timeout 120 caddy \
+    || fail "caddy did not come back up: docker compose logs caddy"
 fi
 
 docker compose ps

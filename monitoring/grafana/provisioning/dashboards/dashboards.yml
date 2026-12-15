@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: ampatlas
+    folder: AmpAtlas
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false # edit the JSON in git instead; UI changes would be lost
+    options:
+      path: /var/lib/grafana/dashboards
