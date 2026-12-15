@@ -105,14 +105,15 @@ docker compose logs -f            # watch it start; `docker compose ps` shows he
 
 Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain in Supabase Auth URL configuration and your tile provider. Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
 
-**Jenkins** (on the same Ubuntu EC2 host, app checked out at `/home/ubuntu/ampatlas`). The `Jenkinsfile` runs typecheck → Docker build → smoke test (`/api/health`) → deploy on `main`. Deploy calls `scripts/deploy.sh` as `ubuntu`, which fast-forwards to the tested commit and runs `docker compose up -d --build --wait` (`.env` and volumes are never touched). One-time server setup (docker group, plus a sudoers rule that lets `jenkins` run only that script, only as `ubuntu`):
+**Jenkins** (on the same Ubuntu EC2 host, app checked out at `/home/ubuntu/AmpAtlas`). The `Jenkinsfile` runs typecheck → Docker build → smoke test (`/api/health`) → deploy on `main`. Deploy calls `scripts/deploy.sh` as `ubuntu`, which fast-forwards to the tested commit and runs `docker compose up -d --build --wait` (`.env` and volumes are never touched). One-time server setup (Docker access for both users, then a sudoers rule that lets `jenkins` run only that script, only as `ubuntu`):
 ```bash
-cd ~/ampatlas && git pull && sudo bash scripts/jenkins-setup.sh
+sudo usermod -aG docker jenkins && sudo usermod -aG docker ubuntu && sudo systemctl restart jenkins
+cd ~/AmpAtlas && git pull && sudo bash jenkins-setup.sh
 ```
 
 **Monitoring** (`monitoring/`, a separate compose project; Jenkins deploys don't touch it). Prometheus scrapes Caddy (requests, status codes, latency), a blackbox probe of `/api/health` (public URL incl. TLS expiry, and `web:3000` directly), node-exporter (host CPU/memory/disk), cAdvisor (per-container) and optionally Jenkins (Prometheus metrics plugin). Grafana comes provisioned with the "AmpAtlas overview" dashboard; alert rules live in `monitoring/prometheus/alerts.yml`. Both listen on `127.0.0.1` only.
 ```bash
-cd ~/ampatlas/monitoring && cp .env.example .env    # set GRAFANA_ADMIN_PASSWORD
+cd ~/AmpAtlas/monitoring && cp .env.example .env    # set GRAFANA_ADMIN_PASSWORD
 docker compose up -d
 # from your laptop: ssh -L 3001:localhost:3001 -L 9090:localhost:9090 ubuntu@<elastic-ip>
 # Grafana http://localhost:3001 · Prometheus http://localhost:9090 (Status → Targets)

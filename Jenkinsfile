@@ -6,9 +6,9 @@
 // Jenkins runs on the Ubuntu EC2 instance that serves the app. It needs:
 //   Plugins:   Pipeline, Git, Docker Pipeline, Timestamper
 //   Job type:  Multibranch Pipeline, or Pipeline script from SCM (branch */main)
-//   Server:    once, as root:  sudo bash /home/ubuntu/AmpAtlas/scripts/jenkins-setup.sh
-//              (docker group for jenkins + ubuntu, and a sudoers rule letting jenkins run
-//              ONLY scripts/deploy.sh, ONLY as ubuntu; no other sudo access)
+//   Server:    once, as root:  sudo bash /home/ubuntu/AmpAtlas/jenkins-setup.sh
+//              (sudoers rule letting jenkins run ONLY scripts/deploy.sh, ONLY as ubuntu).
+//              Also once: sudo usermod -aG docker jenkins && sudo usermod -aG docker ubuntu
 //
 // The image built here is only for the smoke test. Deploy rebuilds in the app checkout
 // with its own .env, because NEXT_PUBLIC_* values are baked in at build time.
@@ -36,7 +36,7 @@ pipeline {
         DOCKER_BUILDKIT       = '1'                       // Dockerfile uses RUN --mount caches
         NEXT_TELEMETRY_DISABLED = '1'
         npm_config_cache      = "${env.WORKSPACE}/.npm"   // writable cache inside the node container
-        // Deploy target. Must match the sudoers rule written by scripts/jenkins-setup.sh.
+        // Deploy target. Must match the sudoers rule written by jenkins-setup.sh.
         // (Not named DEPLOY_USER/DEPLOY_PATH, so old saved job parameters can't shadow them.)
         APP_USER              = 'ubuntu'
         APP_DIR               = '/home/ubuntu/AmpAtlas'
@@ -110,7 +110,7 @@ pipeline {
                     fi
                     if ! sudo -n -u "$APP_USER" -l "$APP_DIR/scripts/deploy.sh" >/dev/null 2>&1; then
                         echo "ERROR: $(id -un) is not allowed to run $APP_DIR/scripts/deploy.sh as $APP_USER."
-                        echo "Run once on the server:  sudo bash $APP_DIR/scripts/jenkins-setup.sh"
+                        echo "Run once on the server:  sudo bash $APP_DIR/jenkins-setup.sh"
                         exit 1
                     fi
                     sudo -n -H -u "$APP_USER" "$APP_DIR/scripts/deploy.sh" "$GIT_COMMIT"

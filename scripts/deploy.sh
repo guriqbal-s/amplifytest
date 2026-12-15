@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Deploys a tested commit of AmpAtlas on this host. Runs as the user that owns the app
 # checkout and its .env (ubuntu). Jenkins calls it through a sudoers rule that allows
-# only this script (set up by scripts/jenkins-setup.sh):
+# only this script (set up by jenkins-setup.sh in the repo root):
 #
-#   sudo -n -H -u ubuntu /home/ubuntu/ampatlas/scripts/deploy.sh <full-commit-sha>
+#   sudo -n -H -u ubuntu /home/ubuntu/AmpAtlas/scripts/deploy.sh <full-commit-sha>
 #
 # What it never does: write or print .env, remove containers or volumes (no `down`,
 # no `-v`), run `docker compose config` (that would print secrets), or use `set -x`.
