@@ -1,45 +1,47 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { authEnabled, type AuthUser } from './config';
+import { authEnabled, SIGNED_IN_HINT, type AuthUser } from './config';
 
-/** Run after the page is idle so the auth library never competes with first paint. */
-function whenIdle(fn: () => void): () => void {
-  if (typeof window.requestIdleCallback === 'function') {
-    const id = window.requestIdleCallback(fn, { timeout: 2500 });
-    return () => window.cancelIdleCallback(id);
+export type AuthAction = 'signin' | 'signup' | 'confirm' | 'resend' | 'forgot' | 'reset' | 'password' | 'profile' | 'signout';
+export type AuthResult = { ok: true; needsCode?: boolean } | { ok: false; error: string; code?: string };
+
+/** Calls /api/auth/<action>. Never throws. */
+export async function authApi(action: AuthAction, body: Record<string, unknown> = {}): Promise<AuthResult> {
+  try {
+    const res = await fetch(`/api/auth/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { ...data, ok: true } : { ok: false, error: data.error ?? 'Something went wrong. Please try again.', code: data.code };
+  } catch {
+    return { ok: false, error: 'No connection. Please try again.' };
   }
-  const t = setTimeout(fn, 600);
-  return () => clearTimeout(t);
 }
 
-/**
- * Current signed-in user, kept live across sign-in / sign-out / token refresh.
- * Loads the Supabase client lazily (separate chunk, after idle), so the map page
- * doesn't pay ~200 kB of JavaScript before it becomes interactive.
- */
+/** Current signed-in user. Signed-out visitors cost no request. */
 export function useUser() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [ready, setReady] = useState(!authEnabled);
   useEffect(() => {
     if (!authEnabled) return;
-    let alive = true;
-    let unsubscribe: (() => void) | undefined;
-    const cancel = whenIdle(async () => {
-      const { getBrowserSupabase, toAuthUser } = await import('./client');
-      const sb = getBrowserSupabase();
-      if (!sb || !alive) return;
-      const { data } = await sb.auth.getSession();
-      if (!alive) return;
-      setUser(toAuthUser(data.session?.user));
+    if (!document.cookie.includes(`${SIGNED_IN_HINT}=1`)) {
       setReady(true);
-      const sub = sb.auth.onAuthStateChange((_event, session) => setUser(toAuthUser(session?.user)));
-      unsubscribe = () => sub.data.subscription.unsubscribe();
-    });
+      return;
+    }
+    let alive = true;
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : { user: null }))
+      .catch(() => ({ user: null }))
+      .then((d: { user: AuthUser | null }) => {
+        if (!alive) return;
+        setUser(d.user);
+        setReady(true);
+      });
     return () => {
       alive = false;
-      cancel();
-      unsubscribe?.();
     };
   }, []);
   return { user, ready, enabled: authEnabled };

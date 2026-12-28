@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { getBrowserSupabase } from '@/lib/auth/client';
+import { authApi } from '@/lib/auth/browser';
 import { Field, FormMessage } from './AuthCard';
 
 export default function AccountActions({ initialName, initialAlerts }: { initialName: string; initialAlerts: boolean }) {
@@ -14,34 +14,25 @@ export default function AccountActions({ initialName, initialAlerts }: { initial
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   async function toggleAlerts() {
-    const sb = getBrowserSupabase();
-    if (!sb) return;
     const next = !alerts;
     setAlerts(next);
-    const { error } = await sb.auth.updateUser({ data: { email_alerts: next } });
-    if (error) {
-      setAlerts(!next);
-      setMsg({ kind: 'error', text: error.message });
-    } else {
-      await sb.auth.refreshSession();
-      setMsg({ kind: 'ok', text: next ? 'Email alerts on.' : 'Email alerts off.' });
-    }
+    const r = await authApi('profile', { alerts: next });
+    if (!r.ok) setAlerts(!next);
+    setMsg(r.ok ? { kind: 'ok', text: next ? 'Email alerts on.' : 'Email alerts off.' } : { kind: 'error', text: r.error });
   }
 
   async function saveName(e: FormEvent) {
     e.preventDefault();
-    const sb = getBrowserSupabase();
-    if (!sb) return;
     setBusy(true);
-    const { error } = await sb.auth.updateUser({ data: { display_name: name.trim() } });
-    if (!error) await sb.auth.refreshSession(); // new token carries the new name to the server
+    const r = await authApi('profile', { name: name.trim() });
     setBusy(false);
-    setMsg(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: 'Name saved.' });
-    if (!error) router.refresh();
+    setMsg(r.ok ? { kind: 'ok', text: 'Name saved.' } : { kind: 'error', text: r.error });
+    if (r.ok) router.refresh();
   }
 
   async function signOut() {
-    await getBrowserSupabase()?.auth.signOut();
+    const r = await authApi('signout');
+    if (!r.ok) return setMsg({ kind: 'error', text: r.error });
     router.replace('/');
     router.refresh();
   }

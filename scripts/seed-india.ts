@@ -8,11 +8,12 @@
  * data/india/*.csv with the columns of sample-stations.csv and they are normalised into
  * the same schema. Column mapping for a specific portal's export is a few lines in `rowToStation`.
  *
- * Needs SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (+ OCM_API_KEY for the OCM pass) in .env.local.
+ * Needs DATABASE_URL (or PGHOST…) in .env.local, plus OCM_API_KEY for the OCM pass. Run `npm run db:setup` first.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchOcmBbox } from '../lib/ocm';
+import { getPool } from '../lib/db';
 import { dbEnabled, dbUpsertStations } from '../lib/store';
 import type { Connector, PlugType, Station } from '../lib/types';
 
@@ -129,12 +130,13 @@ async function seedFromCsv(dir: string) {
 
 async function main() {
   if (!dbEnabled()) {
-    console.error('SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing (put them in .env.local).');
+    console.error('DATABASE_URL (or PGHOST, PGUSER, …) missing: put it in .env.local.');
     process.exit(1);
   }
   const csvIdx = process.argv.indexOf('--csv');
   await seedFromOcm();
   await seedFromCsv(csvIdx > -1 ? process.argv[csvIdx + 1] : 'data/india');
+  await getPool()?.end();
   console.log('Done.');
 }
 

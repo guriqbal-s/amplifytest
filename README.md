@@ -1,6 +1,6 @@
 # AmpAtlas
 
- EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default with an opt-in "Smooth map" (MapLibre vector), optional Google Maps, Supabase/PostGIS, Cloudinary photos.
+ EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default with an opt-in "Smooth map" (MapLibre vector), optional Google Maps, Postgres/PostGIS (Amazon RDS), Amazon Cognito accounts, Cloudinary photos.
 
 Runs with **zero keys** on built-in demo data (14 placeholder stations — not real chargers). Add keys to go live.
 
@@ -16,7 +16,7 @@ npm run dev                    # http://localhost:3000
 |---|---|
 | nothing | Demo stations, Leaflet map, status reports held in memory |
 | `OCM_API_KEY` | Live chargers worldwide from Open Charge Map |
-| `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (+ run `supabase/schema.sql`) | Persistent crowd reports/photos, PostGIS viewport queries, your own seeded dataset, persistent Google usage counters |
+| `DATABASE_URL` (+ `npm run db:setup`) | Persistent crowd reports/photos, PostGIS viewport queries, your own seeded dataset, persistent Google usage counters |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `NEXT_PUBLIC_CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed photo uploads |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (+ optional `GOOGLE_MAPS_SERVER_KEY`) | "Google Maps" engine + Places autocomplete, quota-guarded |
 
@@ -38,9 +38,10 @@ lib/useStations.ts    Loads stations for the current view (debounce, cancel, cac
 lib/urlState.ts       Shareable URL: open station + map position
 lib/areaCache.ts      Padded, grid-snapped station areas + recent-area LRU (small pans need no request)
 app/manifest.ts, public/sw.js   Installable PWA: manifest, icons, offline shell (API data never cached)
-lib/store.ts          The ONLY file that talks to the database
+app/api/auth          Sign-in, sign-up, password and profile actions (Amazon Cognito)
+lib/store.ts          Every SQL query (connection: lib/db.ts)
 lib/ocpi.ts           Typed OCPI 2.2.1 / CPO webhook stubs (not wired to any operator)
-supabase/schema.sql   PostGIS tables, GiST index, stations_in_bbox (ST_Distance), stations_near (ST_DWithin), RLS
+db/schema.sql         PostGIS tables, GiST index, stations_in_bbox (ST_Distance), stations_near (ST_DWithin)
 scripts/seed-india.ts OCM India tiling + CSV adapter (data/india/*.csv)
 ```
 
@@ -54,21 +55,16 @@ scripts/seed-india.ts OCM India tiling + CSV adapter (data/india/*.csv)
 
 ## User accounts (optional)
 
-Email + password sign-in via Supabase Auth. Accounts are optional: anyone can still browse and report. Signed-in users get reports/photos credited to them (rate-limited per account instead of per IP), bookmarks synced across devices (this device's bookmarks merge in on first sign-in), and an `/account` page with contribution counts, display name and password change.
+Email + password sign-in via Amazon Cognito. Accounts are optional: anyone can still browse and report. Signed-in users get reports/photos credited to them (rate-limited per account instead of per IP), bookmarks synced across devices (this device's bookmarks merge in on first sign-in), and an `/account` page with contribution counts, display name and password change.
 
-Setup:
-1. Run `supabase/migrations/002_accounts.sql` in the Supabase SQL editor (adds `user_id` columns and a `bookmarks` table; already included in `schema.sql`).
-2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings → API Keys → *Publishable* key). Rebuild Docker after changing them.
-3. Supabase → Authentication → URL Configuration: **Site URL** `https://ampatlas.live`; **Redirect URLs** `https://ampatlas.live/**` and `http://localhost:3000/**`.
-4. Supabase's built-in email sender is capped at a few emails per hour, which is fine for testing. For launch, add your own SMTP (Authentication → Emails → SMTP Settings): see "Email (Resend)" below.
+Setup: create a user pool and app client ([docs/DEPLOY-AWS.md](docs/DEPLOY-AWS.md), step 1), set `NEXT_PUBLIC_COGNITO_USER_POOL_ID` and `NEXT_PUBLIC_COGNITO_CLIENT_ID`, and rebuild. Leave them blank and every account feature hides itself.
 
-Pages: `/login` (sign in / create account), `/forgot-password`, `/account`, `/account/password`. Email links land on `/auth/callback`. `middleware.ts` keeps sessions fresh. Leave the publishable key blank and every account feature hides itself.
+Pages: `/login` (sign in / create account), `/forgot-password`, `/account`, `/account/password`. Cognito emails a code for sign-up and password reset. The browser only calls `/api/auth/*`; the session lives in httpOnly cookies and is renewed in `lib/auth/server.ts`. Names and alert preferences are in the `users` table.
 
 ## Email (Resend)
 
-One Resend account (free: 3,000 emails/month, 100/day, 1 domain) sends both kinds of mail over SMTP:
-- **Auth emails** (confirm sign-up, reset password): Supabase → Authentication → Emails → SMTP Settings → host `smtp.resend.com`, port `465`, username `resend`, password = your Resend API key, sender = an address on your verified domain.
-- **App alerts** (`lib/alerts.ts`): when a station is reported offline, users who bookmarked it get one email (max 1 per station per day; opt out on `/account`). Set `RESEND_API_KEY`, `MAIL_FROM`, `SITE_URL`, and run `supabase/migrations/003_alerts.sql`.
+Resend (free: 3,000 emails/month, 100/day, 1 domain) sends the app's alerts over SMTP. Sign-up and password-reset codes come from Cognito instead.
+- **App alerts** (`lib/alerts.ts`): when a station is reported offline, users who bookmarked it get one email (max 1 per station per day; opt out on `/account`). Set `RESEND_API_KEY`, `MAIL_FROM` and `SITE_URL`.
 
 Verify `ampatlas.live` in Resend (Domains → Add domain → add the DKIM/SPF DNS records it shows) and send from an address on it; until then Resend only delivers to your own account email. Check the settings with `npm run mail:test` (login only) or `npm run mail:test -- you@example.com` (sends a test email). Any other SMTP provider works via `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`.
 
@@ -81,6 +77,8 @@ npm run seed:india -- --csv path/  # custom CSV folder
 `data/india/sample-stations.csv` shows the expected columns. I did not verify that e-AMRIT or state EV portals offer a public bulk API, so the adapter is CSV-based: export or scrape per the portal's terms, map columns, drop the file in. `SYNC_OCM_TO_DB=true` also copies OCM results into your DB as users browse.
 
 ## Deploy
+
+**AWS Amplify** (with RDS and Cognito): step by step in [docs/DEPLOY-AWS.md](docs/DEPLOY-AWS.md). Build settings are in `amplify.jsonc`.
 
 **Netlify** — connect the repo; `netlify.toml` is ready. Add the env vars in the Netlify UI. (`output: 'standalone'` is switched off automatically on Netlify.)
 
@@ -103,7 +101,7 @@ docker compose logs -f            # watch it start; `docker compose ps` shows he
 2. Security group: allow inbound **80** and **443** (TCP, plus UDP 443 for HTTP/3) from anywhere; port 3000 no longer needs to be open (the app listens on `127.0.0.1:3000` only).
 3. `docker compose up -d --build`, then `docker compose logs -f caddy` should show "certificate obtained successfully".
 
-Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain in Supabase Auth URL configuration and your tile provider. Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
+Set `SITE_URL=https://ampatlas.live` in `.env` (email links) and add the domain at your tile provider. Update: `git pull && docker compose up -d --build`. Bump Compose/buildx with `sudo COMPOSE_VERSION=vX.Y.Z bash scripts/ec2-setup.sh`.
 
 **Jenkins** (on the same Ubuntu EC2 host, app checked out at `/home/ubuntu/AmpAtlas`). The `Jenkinsfile` runs typecheck → Docker build → smoke test (`/api/health`) → deploy on `main`. Deploy calls `scripts/deploy.sh` as `ubuntu`, which fast-forwards to the tested commit and runs `docker compose up -d --build --wait` (`.env` and volumes are never touched). One-time server setup (Docker access for both users, then a sudoers rule that lets `jenkins` run only that script, only as `ubuntu`):
 ```bash
@@ -125,7 +123,7 @@ docker compose up -d
 - **CARTO basemaps** (default tiles): free use is intended for non-commercial / low-volume use; a commercial product needs a CARTO licence or another tile source. Set `NEXT_PUBLIC_TILE_DARK/LIGHT` (MapTiler, Stadia, self-hosted Protomaps…). Do not point at `tile.openstreetmap.org` for production traffic.
 - **Photon / Nominatim / OSRM public servers** are fair-use demos with no SLA. Nominatim requires an identifying `NOMINATIM_USER_AGENT`. For real traffic self-host (`PHOTON_BASE_URL`, `NOMINATIM_BASE_URL`, `OSRM_BASE_URL`); the 1 h geocode cache and 5 min route cache soften load, nothing more.
 - **Google Maps Platform** needs a billing account even within free caps. Its terms restrict displaying Google-sourced data on non-Google maps, which is why Places is used only for search → coordinates → fly the map. Cap your budget in Cloud Console as a second guard. Use a separate server key restricted to Places API (New).
-- **Zero lock-in, honestly**: Supabase is only used through `lib/store.ts` (plain SQL schema). Moving to another Postgres means rewriting that one file, since it uses supabase-js/PostgREST, not raw SQL.
+- **Lock-in**: the database is plain Postgres + PostGIS, so any host works by changing `DATABASE_URL` (hosts other than RDS need their CA in `lib/db.ts`). Cognito is only called from `lib/auth/cognito.ts`.
 
 ## Known limits
 

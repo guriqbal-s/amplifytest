@@ -15,6 +15,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   if (!user) redirect('/login?next=/account');
   const [stats, contact] = await Promise.all([dbUserStats(user.id).catch(() => null), dbUserContact(user.id).catch(() => null)]);
   const { updated } = await searchParams;
+  const name = contact?.name || user.name;
 
   const stat = (n: number | undefined, label: string) => (
     <div className="rounded-2xl border px-3 py-3 text-center">
@@ -24,7 +25,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   );
 
   return (
-    <AuthCard title={user.name} subtitle={user.email} footer={<Link href="/" className="underline">Back to the map</Link>}>
+    <AuthCard title={name} subtitle={user.email} footer={<Link href="/" className="underline">Back to the map</Link>}>
       {updated === 'password' && <p role="status" className="mb-4 rounded-xl border px-3 py-2 text-[13px]">Password updated.</p>}
       <div className="label mb-2">Your contributions</div>
       <div className="grid grid-cols-3 gap-2">
@@ -32,7 +33,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {stat(stats?.photos, 'Photos')}
         {stat(stats?.bookmarks, 'Saved')}
       </div>
-      <AccountActions initialName={user.name} initialAlerts={contact?.alerts ?? true} />
+      <AccountActions initialName={name} initialAlerts={contact?.alerts ?? true} />
     </AuthCard>
   );
 }

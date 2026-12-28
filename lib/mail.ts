@@ -1,8 +1,7 @@
 /**
  * Outgoing email over SMTP. Defaults to Resend (free tier: 3,000 emails/month, 100/day):
  * host smtp.resend.com, username "resend", password = a Resend API key (re_…).
- * The same values go into Supabase → Authentication → Emails → SMTP Settings, so sign-up
- * confirmations and password resets are sent by Resend as well.
+ * Sign-up and password-reset codes are not sent from here: Cognito emails those itself.
  * Any other SMTP provider works by setting SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS.
  * Server-only. Without a key, mail is skipped (logged, never thrown).
  */

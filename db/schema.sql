@@ -1,5 +1,5 @@
--- AmpAtlas schema — plain Postgres + PostGIS (runs on Supabase or any PostGIS host).
--- Apply via Supabase SQL editor, `psql -f supabase/schema.sql`, or `supabase db push`.
+-- AmpAtlas schema — plain Postgres + PostGIS (Amazon RDS, or any PostGIS host).
+-- Apply with `npm run db:setup`. Safe to run more than once.
 
 create extension if not exists postgis;
 
@@ -125,41 +125,25 @@ as $$
   limit least(max_rows, 500);
 $$;
 
--- ───────────────────────────── row level security ─────────────────────────────
--- The Next.js server uses the service-role key (bypasses RLS). The anon key may only read stations.
-alter table public.stations        enable row level security;
-alter table public.connectors      enable row level security;
-alter table public.station_reports enable row level security;
-alter table public.station_photos  enable row level security;
-alter table public.api_usage       enable row level security;
-
-drop policy if exists "public read stations"   on public.stations;
-drop policy if exists "public read connectors" on public.connectors;
-drop policy if exists "public read photos"     on public.station_photos;
-create policy "public read stations"   on public.stations       for select using (true);
-create policy "public read connectors" on public.connectors     for select using (true);
-create policy "public read photos"     on public.station_photos for select using (true);
--- station_reports (contains ip_hash) and api_usage: no policies = server-only.
-
--- ───────────────────────────── privileges ─────────────────────────────
--- Newer Supabase projects don't auto-grant on tables created in SQL; grant explicitly.
-grant usage on schema public to service_role, anon, authenticated;
-grant all on all tables    in schema public to service_role;
-grant all on all sequences in schema public to service_role;
-grant execute on all functions in schema public to service_role;
-grant select on public.stations, public.connectors, public.station_photos to anon, authenticated;
-
--- ═════════════════════════════ accounts (also: supabase/migrations/002_accounts.sql) ═════════════════════════════
+-- ───────────────────────────── accounts ─────────────────────────────
+-- Sign-in lives in Amazon Cognito; this holds the profile. id = the Cognito user's `sub`.
+create table if not exists public.users (
+  id            uuid primary key,
+  email         text not null,
+  display_name  text not null default '',
+  email_alerts  boolean not null default true,
+  created_at    timestamptz not null default now()
+);
 
 -- Credit contributions. "on delete set null" keeps reports/photos if an account is deleted.
-alter table public.station_reports add column if not exists user_id uuid references auth.users(id) on delete set null;
-alter table public.station_photos  add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table public.station_reports add column if not exists user_id uuid references public.users(id) on delete set null;
+alter table public.station_photos  add column if not exists user_id uuid references public.users(id) on delete set null;
 create index if not exists station_reports_user_idx on public.station_reports (user_id, station_id, created_at desc) where user_id is not null;
 create index if not exists station_photos_user_idx  on public.station_photos  (user_id) where user_id is not null;
 
 -- Bookmarks synced across a user's devices.
 create table if not exists public.bookmarks (
-  user_id     uuid not null references auth.users(id) on delete cascade,
+  user_id     uuid not null references public.users(id) on delete cascade,
   station_id  text not null,
   name        text not null,
   lat         double precision not null,
@@ -169,33 +153,18 @@ create table if not exists public.bookmarks (
   primary key (user_id, station_id)
 );
 
--- The Next.js server writes with the service role. RLS also lets a signed-in user touch only
--- their own rows, should the browser ever query this table directly with the publishable key.
-alter table public.bookmarks enable row level security;
-drop policy if exists "own bookmarks" on public.bookmarks;
-create policy "own bookmarks" on public.bookmarks
-  for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-grant all on public.bookmarks to service_role;
-grant select, insert, update, delete on public.bookmarks to authenticated;
-
--- ═════════════════════════════ alerts (also: supabase/migrations/003_alerts.sql) ═════════════════════════════
-
+-- ───────────────────────────── alerts ─────────────────────────────
 -- Fast lookup of who bookmarked a station.
 create index if not exists bookmarks_station_idx on public.bookmarks (station_id);
 
 -- One row per (user, station, alert kind): when we last emailed them. Used to cap alerts at 1 per day.
 create table if not exists public.alert_log (
-  user_id     uuid not null references auth.users(id) on delete cascade,
+  user_id     uuid not null references public.users(id) on delete cascade,
   station_id  text not null,
   kind        text not null,
   sent_at     timestamptz not null default now(),
   primary key (user_id, station_id, kind)
 );
-alter table public.alert_log enable row level security; -- no policies: server (service role) only
-grant all on public.alert_log to service_role;
 
 -- Atomically "claim" an alert: true only if none was sent since p_since (then records it now).
 -- Two concurrent reports can't both email the same user.
@@ -214,7 +183,3 @@ begin
   return n > 0;
 end;
 $$;
-
--- Only the server may call it (functions are executable by everyone by default).
-revoke execute on function public.claim_alert(uuid, text, text, timestamptz) from public, anon, authenticated;
-grant execute on function public.claim_alert(uuid, text, text, timestamptz) to service_role;

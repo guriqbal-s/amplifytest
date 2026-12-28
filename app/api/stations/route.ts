@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { TTLCache } from '@/lib/cache';
 import { DEMO_STATIONS } from '@/lib/demo';
 import { haversineKm, inBounds, parseBbox, snapBboxOut } from '@/lib/geo';
@@ -39,7 +39,9 @@ async function loadRaw(snapped: ReturnType<typeof snapBboxOut>): Promise<Raw> {
     sources.push('open-charge-map');
     for (const s of ocm.value) merged.set(s.id, s);
     if (process.env.SYNC_OCM_TO_DB === 'true' && dbOn) {
-      void dbUpsertStations(ocm.value).catch((e) => console.warn('[ocm->db sync]', e.message));
+      // `after`: a serverless host may freeze the process once the response is sent.
+      const fresh = ocm.value;
+      after(() => dbUpsertStations(fresh).catch((e) => console.warn('[ocm->db sync]', e.message)));
     }
   }
   if (db.status === 'fulfilled' && db.value) {

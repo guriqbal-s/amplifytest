@@ -56,7 +56,7 @@ export function FormMessage({ kind, children }: { kind: 'error' | 'ok'; children
 
 export function NotEnabled() {
   return (
-    <AuthCard title="Accounts are off" subtitle="This server has no Supabase publishable key configured.">
+    <AuthCard title="Accounts are off" subtitle="This server has no Cognito user pool configured.">
       <Link href="/" className="text-[13px] underline">
         Back to the map
       </Link>
