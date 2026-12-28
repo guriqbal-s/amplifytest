@@ -1,7 +1,7 @@
 {
   "name": "ampatlas",
-  // Build settings only. Environment variables, the database connection and the VPC connector are set
-  // per environment with the CLI or console: see docs/DEPLOY-AWS.md.
+  // Build settings only. Environment variables are set per environment in the console or CLI.
+  // The database is the app's Amplify backend; its tables come from migrations/. See docs/DEPLOY-AWS.md.
   "deploy": {
     "install": "npm ci",
     "build": "npm run build:amplify",

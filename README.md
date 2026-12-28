@@ -1,6 +1,6 @@
 # AmpAtlas
 
- EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default with an opt-in "Smooth map" (MapLibre vector), optional Google Maps, Postgres/PostGIS (Amazon RDS), Amazon Cognito accounts, Cloudinary photos.
+ EV charger locator. Next.js (App Router) + TypeScript + Tailwind, Leaflet by default with an opt-in "Smooth map" (MapLibre vector), optional Google Maps, Postgres/PostGIS (Amplify's database or your own), Amazon Cognito accounts, Cloudinary photos.
 
 Runs with **zero keys** on built-in demo data (14 placeholder stations — not real chargers). Add keys to go live.
 
@@ -16,7 +16,7 @@ npm run dev                    # http://localhost:3000
 |---|---|
 | nothing | Demo stations, Leaflet map, status reports held in memory |
 | `OCM_API_KEY` | Live chargers worldwide from Open Charge Map |
-| `DATABASE_URL` (+ `npm run db:setup`) | Persistent crowd reports/photos, PostGIS viewport queries, your own seeded dataset, persistent Google usage counters |
+| A database: automatic on AWS Amplify, elsewhere `DATABASE_URL` (+ `npm run db:setup`) | Persistent crowd reports/photos, PostGIS viewport queries, your own seeded dataset, persistent Google usage counters |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `NEXT_PUBLIC_CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed photo uploads |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (+ optional `GOOGLE_MAPS_SERVER_KEY`) | "Google Maps" engine + Places autocomplete, quota-guarded |
 
@@ -41,7 +41,7 @@ app/manifest.ts, public/sw.js   Installable PWA: manifest, icons, offline shell 
 app/api/auth          Sign-in, sign-up, password and profile actions (Amazon Cognito)
 lib/store.ts          Every SQL query (connection: lib/db.ts)
 lib/ocpi.ts           Typed OCPI 2.2.1 / CPO webhook stubs (not wired to any operator)
-db/schema.sql         PostGIS tables, GiST index, stations_in_bbox (ST_Distance), stations_near (ST_DWithin)
+migrations/           PostGIS tables, GiST index, stations_in_bbox (ST_Distance), stations_near (ST_DWithin)
 scripts/seed-india.ts OCM India tiling + CSV adapter (data/india/*.csv)
 ```
 
@@ -78,7 +78,7 @@ npm run seed:india -- --csv path/  # custom CSV folder
 
 ## Deploy
 
-**AWS Amplify** (with RDS and Cognito): step by step in [docs/DEPLOY-AWS.md](docs/DEPLOY-AWS.md). Build settings are in `amplify.jsonc`.
+**AWS Amplify** (free Basic plan, its own database, and Cognito): step by step in [docs/DEPLOY-AWS.md](docs/DEPLOY-AWS.md). Build settings are in `amplify.jsonc`.
 
 **Netlify** — connect the repo; `netlify.toml` is ready. Add the env vars in the Netlify UI. (`output: 'standalone'` is switched off automatically on Netlify.)
 
@@ -123,7 +123,7 @@ docker compose up -d
 - **CARTO basemaps** (default tiles): free use is intended for non-commercial / low-volume use; a commercial product needs a CARTO licence or another tile source. Set `NEXT_PUBLIC_TILE_DARK/LIGHT` (MapTiler, Stadia, self-hosted Protomaps…). Do not point at `tile.openstreetmap.org` for production traffic.
 - **Photon / Nominatim / OSRM public servers** are fair-use demos with no SLA. Nominatim requires an identifying `NOMINATIM_USER_AGENT`. For real traffic self-host (`PHOTON_BASE_URL`, `NOMINATIM_BASE_URL`, `OSRM_BASE_URL`); the 1 h geocode cache and 5 min route cache soften load, nothing more.
 - **Google Maps Platform** needs a billing account even within free caps. Its terms restrict displaying Google-sourced data on non-Google maps, which is why Places is used only for search → coordinates → fly the map. Cap your budget in Cloud Console as a second guard. Use a separate server key restricted to Places API (New).
-- **Lock-in**: the database is plain Postgres + PostGIS, so any host works by changing `DATABASE_URL` (hosts other than RDS need their CA in `lib/db.ts`). Cognito is only called from `lib/auth/cognito.ts`.
+- **Lock-in**: the database is plain Postgres + PostGIS, so any host works by setting `DATABASE_URL`. Cognito is only called from `lib/auth/cognito.ts`.
 
 ## Known limits
 

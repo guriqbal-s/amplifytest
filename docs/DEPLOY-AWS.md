@@ -1,132 +1,70 @@
-# Deploy AmpAtlas on AWS Amplify
+# Deploy AmpAtlas on AWS Amplify (free plan)
 
-App on **AWS Amplify**, data in **Amazon RDS for PostgreSQL** (PostGIS), sign-in with **Amazon Cognito**.
-Create everything in one region; the examples use `ap-south-1` (Mumbai).
+App and database on **AWS Amplify** (Basic plan), sign-in with **Amazon Cognito**. Everything here is done in the
+AWS console. Use the same region for both.
 
-You need Node.js 24 and a current AWS CLI v2 (`aws amplifygen3 help` must work), signed in with `aws login`
-or `aws sso login`. Replace every `<…>` value. The commands are written for Bash (Git Bash on Windows).
+## What the free plan gives you
 
-## 1. Cognito (sign-in)
+Limits as of December 2026; check [the pricing page](https://aws.amazon.com/amplify/pricing/) for changes.
 
-```bash
-aws cognito-idp create-user-pool --region ap-south-1 --pool-name ampatlas \
-  --username-attributes email --auto-verified-attributes email \
-  --username-configuration CaseSensitive=false \
-  --policies 'PasswordPolicy={MinimumLength=8,RequireUppercase=false,RequireLowercase=false,RequireNumbers=false,RequireSymbols=false}' \
-  --account-recovery-setting 'RecoveryMechanisms=[{Priority=1,Name=verified_email}]' \
-  --query UserPool.Id --output text
+- Amplify Basic, per month: 1 million requests, 100 GB of traffic, and 5 vCPU-hours of compute, builds included. Past a
+  limit it pauses instead of charging.
+- Database: about 1 GB of storage and 100 capacity-hours a month, which is at most 200 hours awake. It sleeps after
+  5 idle minutes, so the first request after a break is slower. An uptime monitor on `/api/stations` would keep it
+  awake and use up the month; monitor `/api/health` instead, which doesn't touch the database.
+- The backend is **paused after 7 days without use**, or at a limit. Resume it yourself:
+  `aws amplifygen3 backend resume`.
+- Cognito: 10,000 monthly active users.
 
-aws cognito-idp create-user-pool-client --region ap-south-1 --user-pool-id <pool id> --client-name ampatlas-web \
-  --no-generate-secret --prevent-user-existence-errors ENABLED --enable-token-revocation \
-  --explicit-auth-flows ALLOW_USER_PASSWORD_AUTH ALLOW_REFRESH_TOKEN_AUTH \
-  --refresh-token-validity 30 --token-validity-units RefreshToken=days \
-  --query UserPoolClient.ClientId --output text
-```
+## 1. Amplify
 
-These two ids become `NEXT_PUBLIC_COGNITO_USER_POOL_ID` and `NEXT_PUBLIC_COGNITO_CLIENT_ID`. If you use the
-console instead: no client secret, no MFA, and leave refresh token rotation off, because the app doesn't support them.
+1. Connect the GitHub repository and set the production branch. Build settings come from `amplify.jsonc`.
+2. The app needs an Amplify **backend**, which contains the database. If the app has a `….backend.amplify.app`
+   address, it has one. Otherwise: `aws amplifygen3 app edit --app <app name> --backend add`.
 
-Cognito's built-in email sender has a low daily limit, which is fine for testing. Before launch, connect Amazon SES
-to the user pool (Cognito → your pool → Authentication methods → Email).
+Each deployment applies new files in `migrations/` before it builds the site. If one fails, the deployment stops and the
+previous version stays online. There's no database password: the server signs in with its own AWS role.
 
-## 2. RDS (database)
+## 2. Cognito (sign-in)
 
-RDS → Create database → **PostgreSQL**. Set an initial database name of `ampatlas` and a long random password.
-Then choose how Amplify will reach it:
+1. **Cognito → Create user pool**: application type **Single-page application**, sign-in with **Email**, self-registration
+   on, required attribute **email**, no return URL.
+2. **App clients → your client → Edit**: tick **ALLOW_USER_PASSWORD_AUTH**, refresh token expiration **30 days**, refresh
+   token rotation **off**.
+3. **Password policy → Custom**: minimum 8, other rules unticked. **MFA**: off. The app has no MFA screens.
 
-| | Private (recommended) | Public |
-|---|---|---|
-| Public access | No | Yes |
-| Amplify connects through | A network connector into your VPC | The internet, always over verified TLS |
-| Security group, port 5432 | Only from the connector's security group | From anywhere, since Amplify's addresses aren't fixed |
-| Extra cost | NAT gateway (hourly + data) | None |
-| Risk | Lowest | Anyone can try to log in; only the password protects it |
+Cognito's built-in email sender has a low daily limit, which is fine for testing. Before launch, connect Amazon SES.
 
-The app also calls public services (Open Charge Map, geocoding, Cognito). With a connector attached, **all** outbound
-traffic goes through your VPC, so the connector's subnets need a `0.0.0.0/0` route to a **NAT gateway**. An internet
-gateway route is not enough.
+## 3. Environment variables
 
-### Create the tables
+Amplify → your app → production → environment variables. **Deploy again** after changing any.
 
-Your computer must be able to reach the database: use a bastion/VPN for a private one, or allow your own IP for a
-public one. In `.env.local`:
+| Name | Value |
+|---|---|
+| `OCM_API_KEY` (secret) | Free key from [Open Charge Map](https://openchargemap.org/site/develop/api). **Without it the map has no stations.** |
+| `NEXT_PUBLIC_COGNITO_USER_POOL_ID` | User pool ID, like `ap-south-1_AbC123` |
+| `NEXT_PUBLIC_COGNITO_CLIENT_ID` | App client ID |
+| `REPORT_SALT` (secret) | Any long random text |
+| `SITE_URL` | `https://<your site address>` |
 
-```
-DATABASE_URL=postgres://<user>:<password>@<endpoint>:5432/ampatlas
-```
+Others are optional: see `.env.example`. Don't set `DATABASE_URL`, or the app will use that instead of Amplify's database.
 
-URL-encode special characters in the password (`@` → `%40`). If you tunnel through `localhost`, the app
-connects without TLS, which RDS refuses by default; use a VPN or run the commands on the bastion itself.
+Also register the site's domain with [Stadia Maps](https://stadiamaps.com), or the map background may be blank.
 
-```bash
-npm install
-npm run db:setup      # tables + PostGIS; safe to repeat
-npm run seed:india    # stations: data/india/*.csv, plus Open Charge Map if OCM_API_KEY is set
-```
+## 4. Check it
 
-The master user can enable PostGIS. For day-to-day use, create a separate login with only the rights the app needs:
-
-```sql
-create role ampatlas_app login password '<another long password>';
-grant usage on schema public to ampatlas_app;
-grant select, insert, update, delete on all tables in schema public to ampatlas_app;
-```
-
-## 3. Network connector (private database only)
-
-Follow [Connect your app to private resources](https://docs.aws.amazon.com/amplify/latest/userguide/customize-your-app-vpc.html)
-to create the operator role, then:
-
-```bash
-aws amplifygen3 network create --name ampatlas-vpc \
-  --subnet <private subnet 1> --subnet <private subnet 2> \
-  --security-group <connector security group> --operator-role-arn <operator role arn> --watch
-```
-
-## 4. The Amplify app
-
-`amplify.jsonc` holds the build settings. The first deploy creates the app:
-
-```bash
-aws amplifygen3 deploy --env production
-```
-
-It starts on demo data, because nothing is configured yet. Now connect the database. Put
-`PGPASSWORD=<app password>` in a file named `.env.secrets` (git ignores it):
-
-```bash
-aws amplifygen3 network connect --name ampatlas-vpc --env production          # private database only
-aws amplifygen3 env edit --env production --role-permissions-mode full        # required for a custom integration
-aws amplifygen3 integration connect custom --name ampatlas-db \
-  --integ-env-var PGHOST=<endpoint> --integ-env-var PGPORT=5432 \
-  --integ-env-var PGDATABASE=ampatlas --integ-env-var PGUSER=ampatlas_app \
-  --integ-secret-env-var PGPASSWORD --integ-secret-env-file .env.secrets --env production
-```
-
-Full mode gives the app's server code everything its IAM role allows, and the default role is broad
-(`PowerUserAccess`). AmpAtlas needs no AWS permissions, so for production
-[give the environment its own minimal role](https://docs.aws.amazon.com/amplify/latest/userguide/add-IAM-roles.html).
-
-Set the other values (`--secret` for private ones), then deploy again; changes only apply on a new deployment:
-
-```bash
-aws amplifygen3 var set NEXT_PUBLIC_COGNITO_USER_POOL_ID <pool id> --env production
-aws amplifygen3 var set NEXT_PUBLIC_COGNITO_CLIENT_ID <client id> --env production
-aws amplifygen3 var set SITE_URL https://<your domain> --env production
-aws amplifygen3 var set REPORT_SALT <random string> --env production --secret
-# … and whatever else you use from .env.example: OCM_API_KEY, CLOUDINARY_*, RESEND_API_KEY, MAIL_FROM …
-aws amplifygen3 deploy --env production
-```
-
-To deploy on every push, connect the GitHub repository in the Amplify console.
-
-## 5. Check it
+Use the site's address, **not** the one with `.backend.` in it (that one is the API and answers 401).
 
 1. `/api/health` returns `{"ok":true}`.
-2. `/api/stations?bbox=77,28,78,29` lists `database` under `meta.sources`. If `degraded` is true, the server can't
-   reach RDS: check the security group, the connector and the password.
-3. Open the same URL with a different `bbox` and confirm the result changes. AWS doesn't document whether its CDN
-   cache tells query strings apart, and this endpoint is cached for 30 seconds.
-4. Create an account, enter the emailed code, save a station, and find it on a second device.
-5. If you use email alerts: report a station offline that another account saved, and confirm the email arrives.
-   Alerts are sent after the response, which AWS doesn't document for Amplify.
+2. `/api/stations?bbox=77,28,78,29` lists `database` and `open-charge-map` under `meta.sources`, and `degraded` is false.
+3. The same URL with a different `bbox` gives different stations. AWS doesn't document whether its cache tells query
+   strings apart, and this endpoint is cached for 30 seconds.
+4. Create an account with the emailed code, save a station, and find it on a second device.
+5. If you use email alerts: report a station offline that another account saved, and confirm the email arrives. Alerts
+   are sent after the response, which AWS doesn't document for Amplify.
+
+## Using Amazon RDS instead
+
+Set `DATABASE_URL=postgres://<user>:<password>@<endpoint>:5432/<database>` as a secret, and run `npm run db:setup` once
+from a computer that can reach it, with the same line in `.env.local`. RDS isn't permanently free. For a database without
+public access, first [connect the app to your VPC](https://docs.aws.amazon.com/amplify/latest/userguide/customize-your-app-vpc.html).

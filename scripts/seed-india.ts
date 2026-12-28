@@ -136,7 +136,7 @@ async function main() {
   const csvIdx = process.argv.indexOf('--csv');
   await seedFromOcm();
   await seedFromCsv(csvIdx > -1 ? process.argv[csvIdx + 1] : 'data/india');
-  await getPool()?.end();
+  await (await getPool())?.end();
   console.log('Done.');
 }
 
